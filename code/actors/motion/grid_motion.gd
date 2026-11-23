@@ -705,7 +705,7 @@ func _commit_step(ctx: MapContext, from: Vector3i, to: Vector3i) -> void:
 	#    which is after this step has already been given its speed. A SpeedModifier
 	#    registering here is registered before the first frame of the step is advanced,
 	#    so the step that enters the mud is itself slow.
-	_actor.update_areas(AreaZone.zones_at(_actor, to))
+	_actor.update_areas(AreaZone.zones_under(_actor, to))
 
 	# 5. The visual is pushed back and walks to its resting offset under _process. This
 	#    is the only thing that takes time, and its key is what wait_settle joins.
@@ -953,7 +953,7 @@ func _process_jump(delta: float) -> void:
 				view.set_step_offset(_rest + Terrain.stance_offset(ctx, cell))
 		set_process(false)
 		if _actor != null:
-			_actor.update_areas(AreaZone.zones_at(_actor, _actor.cell()))
+			_actor.update_areas(AreaZone.zones_under(_actor, _actor.cell()))
 		var key := _jump_key
 		_jump_key = ""
 		if key != "":
@@ -1047,7 +1047,8 @@ func _advance() -> void:
 
 
 ## Single steps from the actor's cell toward [param target]: the larger axis first,
-## so the path reads as a walk rather than a stair.
+## so the path reads as a walk rather than a stair - or, for an 8-way actor, diagonals
+## until one axis is done, then straight.
 func _line_to(target: Vector3i) -> Array[Vector3i]:
 	var out: Array[Vector3i] = []
 	var at := _actor.cell()
@@ -1056,7 +1057,11 @@ func _line_to(target: Vector3i) -> Array[Vector3i]:
 		guard += 1
 		var delta := target - at
 		var d: Vector3i
-		if absi(delta.x) >= absi(delta.z) and delta.x != 0:
+		# An 8-way actor cuts the corner while both axes still have distance to cover -
+		# a move command up-right is a diagonal, not right-then-up.
+		if direction_count == 8 and delta.x != 0 and delta.z != 0:
+			d = Vector3i(signi(delta.x), 0, signi(delta.z))
+		elif absi(delta.x) >= absi(delta.z) and delta.x != 0:
 			d = Vector3i(signi(delta.x), 0, 0)
 		elif delta.z != 0:
 			d = Vector3i(0, 0, signi(delta.z))
@@ -1087,5 +1092,5 @@ func _cancel_visual() -> void:
 			if _rest != Vector3.ZERO or stance != Vector3.ZERO:
 				view.set_step_offset(_rest + stance)
 	if _actor != null:
-		_actor.update_areas(AreaZone.zones_at(_actor, _actor.cell()))
+		_actor.update_areas(AreaZone.zones_under(_actor, _actor.cell()))
 		_actor.settle_areas()

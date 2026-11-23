@@ -16,6 +16,9 @@ func _ready() -> void:
 
 	_test_occupancy_pass_through()
 	await _test_chain()
+	await _test_spacing()
+	await _test_diagonal()
+	await _test_trail_and_catch_up()
 
 	print("")
 	print("  %d passed, %d failed" % [_passed, _failed])
@@ -128,6 +131,164 @@ func _test_chain() -> void:
 
 	FollowerChain.show_followers(false)
 	_ok(true, "hiding with no view to hide does not error")
+
+	FollowerChain.reset()
+	root.queue_free()
+	await _frames(2)
+
+
+func _test_spacing() -> void:
+	_section("FollowerChain -- follow_distance and a 2x2 leader")
+
+	var root := Node3D.new()
+	add_child(root)
+	var ctx := MapContext.new()
+	ctx.map_id = &"follower_spacing_map"
+	ctx.cell_size = Vector3.ONE
+	ctx.default_motion = Actor.MotionMode.GRID
+	root.add_child(ctx)
+	var player := _build_actor(root, &"player", Vector3i(5, 0, 5), ctx)
+	player.footprint = Vector3i(2, 1, 2)
+	(player.motion() as GridMotion).direction_count = 8
+	var pc := PlayerController.new()
+	pc.follow_distance = 2
+	player.add_child(pc)
+
+	var member := PartyMember.new()
+	member.id = &"tall"
+	member.follower_sheet = ImageTexture.create_from_image(Image.create(4, 4, false, Image.FORMAT_RGBA8))
+	var active: Array[PartyMember] = [member]
+	Party.active = active
+	Party.changed.emit()
+	await _frames(4)
+
+	var follower := ctx.actor(&"tall")
+	_eq(follower.footprint, player.footprint, "the follower takes the leader's footprint")
+	for i in 4:
+		player.motion().step(Vector3i(1, 0, 0))
+		await _frames(3)
+	await _frames(6)
+	_eq(follower.cell(), Vector3i(7, 0, 5), "two cells back: its footprint ends where the player's starts")
+
+	player.motion().step(Vector3i(1, 0, -1))
+	await _frames(10)
+	_ok(follower.cell() != player.cell(), "a diagonal step is not taken for a teleport")
+	_eq(follower.cell(), Vector3i(8, 0, 5), "and the follower moves up one slot")
+
+	FollowerChain.reset()
+	root.queue_free()
+	await _frames(2)
+
+
+func _test_diagonal() -> void:
+	_section("FollowerChain -- diagonal steps are copied as diagonal steps")
+
+	var root := Node3D.new()
+	add_child(root)
+	var ctx := MapContext.new()
+	ctx.map_id = &"follower_diagonal_map"
+	ctx.cell_size = Vector3.ONE
+	ctx.default_motion = Actor.MotionMode.GRID
+	root.add_child(ctx)
+	var player := _build_actor(root, &"player", Vector3i(5, 0, 5), ctx)
+	(player.motion() as GridMotion).direction_count = 8
+
+	var member := PartyMember.new()
+	member.id = &"diag"
+	member.follower_sheet = ImageTexture.create_from_image(Image.create(4, 4, false, Image.FORMAT_RGBA8))
+	var active: Array[PartyMember] = [member]
+	Party.active = active
+	Party.changed.emit()
+	await _frames(4)
+	var follower := ctx.actor(&"diag")
+
+	var seen: Array[Vector3i] = []
+	for dir in [Vector3i(1, 0, -1), Vector3i(1, 0, -1), Vector3i(1, 0, -1)]:
+		player.motion().step(dir)
+		for i in 20:
+			await get_tree().physics_frame
+			if seen.is_empty() or seen.back() != follower.cell():
+				seen.append(follower.cell())
+	print("    follower path ", seen)
+	_eq(follower.cell(), Vector3i(7, 0, 3), "the follower is one diagonal behind")
+	_ok(not seen.has(Vector3i(6, 0, 5)) and not seen.has(Vector3i(5, 0, 4)),
+		"and got there diagonally, not round two sides")
+
+	# A move command (move_by, what an event's "move" node calls) up-right, on the
+	# follower itself the way @follower_1 addresses it.
+	FollowerChain.break_follow()
+	var from := follower.cell()
+	var walked: Array[Vector3i] = [from]
+	var record := func(id: StringName, _from: Vector3i, to: Vector3i) -> void:
+		if id == &"diag":
+			walked.append(to)
+	EventBus.actor_stepped.connect(record)
+	follower.motion().move_by(Vector3i(2, 0, -2))
+	await _frames(60)
+	EventBus.actor_stepped.disconnect(record)
+	_eq(walked, [from, from + Vector3i(1, 0, -1), from + Vector3i(2, 0, -2)] as Array[Vector3i],
+		"a diagonal move command on an 8-way follower walks the diagonal")
+
+	FollowerChain.reset()
+	root.queue_free()
+	await _frames(2)
+
+
+func _test_trail_and_catch_up() -> void:
+	_section("FollowerChain -- walking the trail, and the catch-up failsafe")
+
+	var root := Node3D.new()
+	add_child(root)
+	var ctx := MapContext.new()
+	ctx.map_id = &"follower_catch_up_map"
+	ctx.cell_size = Vector3.ONE
+	ctx.default_motion = Actor.MotionMode.GRID
+	root.add_child(ctx)
+	var player := _build_actor(root, &"player", Vector3i(5, 0, 5), ctx)
+	(player.motion() as GridMotion).direction_count = 8
+	var pc := PlayerController.new()
+	pc.follower_catch_up_distance = 4
+	player.add_child(pc)
+
+	var member := PartyMember.new()
+	member.id = &"laggard"
+	member.follower_sheet = ImageTexture.create_from_image(Image.create(4, 4, false, Image.FORMAT_RGBA8))
+	var active: Array[PartyMember] = [member]
+	Party.active = active
+	Party.changed.emit()
+	await _frames(4)
+	var follower := ctx.actor(&"laggard")
+
+	# Held back while the player walks north, up-right, east: the trail is
+	# (6,3) (5,4) (5,5). The straight-line step from (5,5) toward its slot (6,3) is
+	# up-right onto (6,4) - blocked here, as a staircase corner would be.
+	var blocker := _build_actor(root, &"blocker", Vector3i(6, 0, 4), ctx)
+	await _frames(2)
+	FollowerChain.break_follow()
+	for dir in [Vector3i(0, 0, -1), Vector3i(1, 0, -1), Vector3i(1, 0, 0)]:
+		player.motion().step(dir)
+		await _frames(3)
+	FollowerChain._broken.clear()
+	await _frames(20)
+	_eq(follower.cell(), Vector3i(6, 0, 3), "a lagging follower walks the trail round a blocked shortcut")
+
+	# Far off and walled in by other actors: it comes back through them, then has its
+	# own collision back.
+	blocker.get_parent().queue_free()
+	for x in range(8, 12):
+		_build_actor(root, StringName("wall_%d" % x), Vector3i(x, 0, 3), ctx)
+	await _frames(2)
+	follower.motion().move_to(Vector3i(20, 0, 3), {"path": "raw"})
+	_eq(follower.cell(), Vector3i(20, 0, 3), "the follower was put 13 cells away")
+	# A viewless actor walks a whole route inside one frame, so one is enough to see
+	# it come back - and still be flagged, since the flags drop on the next frame.
+	await _frames(1)
+	_ok(follower.through_terrain and ctx.occupancy.phases(&"laggard"),
+		"past the distance it ignores terrain and actors on the way back")
+	_eq(follower.cell(), FollowerChain.slot_for(0), "and reaches its slot through the wall of actors")
+	await _frames(2)
+	_ok(not follower.through_terrain and not ctx.occupancy.phases(&"laggard"),
+		"then collides normally again")
 
 	FollowerChain.reset()
 	root.queue_free()

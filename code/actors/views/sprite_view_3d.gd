@@ -44,11 +44,13 @@ var _grid_active := false
 
 
 func _after_bind() -> void:
+	# Before super(): the base writes the offset at runtime bind, which would stamp
+	# _base_position's zero default over the sprite's authored pedestal height.
+	if _visual is Node3D:
+		_base_position = (_visual as Node3D).position
 	super()
 	_sprite = _visual as AnimatedSprite3D
 	_sheet = _visual as SpriteSheet3D
-	if _visual is Node3D:
-		_base_position = (_visual as Node3D).position
 	_write_step_in_place()
 	_write_lock_animation()
 	_write_animation_speed_scale()

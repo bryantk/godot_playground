@@ -125,8 +125,15 @@ func refresh() -> void:
 	queue_redraw()
 
 
+## Re-derived every frame rather than once at [method _ready]: the point of the box is
+## to show the shape as it is, and in the editor that shape is being dragged, resized or
+## swapped for another target while the scene is open. At runtime only while shown -
+## nobody is looking at a hidden box.
 func _process(_delta: float) -> void:
 	_sync_visibility()
+	if Engine.is_editor_hint() or visible:
+		_sync_target()
+		_sync_footprint()
 	queue_redraw()
 
 

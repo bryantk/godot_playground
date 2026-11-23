@@ -2577,14 +2577,28 @@ func _sync_event_path_to_name(event: GameEvent) -> String:
 ## the same two shapes [method _sibling_game_event] and [method _first_game_event_under]
 ## already cover individually, combined here since a rename could land on either the
 ## placement root, the [GameEvent] child, or another sibling like [Actor].
+##
+## Direct children only, never a search of the subtree: a placement's [GameEvent] is
+## always its immediate child, and searching deeper turns renaming a container - the
+## scene root, an "Actors" group - into renaming whichever event happens to come first
+## somewhere beneath it.
 func _event_near(node: Node) -> GameEvent:
 	if node == null:
 		return null
-	var under := _first_game_event_under(node)
-	if under != null:
-		return under
+	if node is GameEvent:
+		return node as GameEvent
+	var own := _game_event_child(node)
+	if own != null:
+		return own
 	var parent := node.get_parent()
-	return _first_game_event_under(parent) if parent != null else null
+	return _game_event_child(parent) if parent != null else null
+
+## [param node]'s own [GameEvent] child, or null.
+static func _game_event_child(node: Node) -> GameEvent:
+	for child in node.get_children():
+		if child is GameEvent:
+			return child as GameEvent
+	return null
 
 ## How many [GameEvent]s under [param node] point at [param path].
 func _count_document_path_refs(node: Node, path: String) -> int:

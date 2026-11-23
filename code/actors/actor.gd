@@ -210,8 +210,12 @@ func _ready() -> void:
 	# instead (that used to be where this lived; a footprint bigger than 1x1x1 on the
 	# player read as "always in its own anchor corner" because nothing ever pushed
 	# its correction).
+	#
+	# Only when the view's own [member ActorView.visual_offset] was left at zero: a value
+	# authored on the placement (by hand, or by the editor's Snap to Grid, which writes
+	# this same sum) is the whole offset and wins.
 	var v := view()
-	if v != null and _ctx != null:
+	if v != null and _ctx != null and v.visual_offset == Vector2.ZERO:
 		v.set_visual_offset(_ctx.actor_visual_offset + footprint_visual_offset())
 
 	if _ctx != null and _ctx.register(self):
@@ -273,7 +277,7 @@ func _claim_spawn_zones() -> void:
 	if not is_inside_tree():
 		return
 
-	update_areas(AreaZone.zones_at(self, cell()))
+	update_areas(AreaZone.zones_under(self, cell()))
 	settle_areas()
 
 
@@ -363,7 +367,12 @@ func cell() -> Vector3i:
 ## existing actor's own path through [Occupancy]/[Passability] identical to before this
 ## existed.
 func footprint_cells() -> Array[Vector3i]:
-	var anchor := cell()
+	return footprint_cells_at(cell())
+
+
+## [method footprint_cells] as if the actor stood with its anchor on [param anchor] - the
+## cells a step would occupy before it is taken.
+func footprint_cells_at(anchor: Vector3i) -> Array[Vector3i]:
 	var out: Array[Vector3i] = []
 	for x in footprint.x:
 		for z in footprint.z:

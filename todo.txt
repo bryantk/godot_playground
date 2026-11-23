@@ -15,6 +15,11 @@ Dialoug say -> add flow 'append'
 	skips open/close between different locations
 	3rd flow? keep open -> keep other location on when opening other?
 
+Area via cell selector
+
+Sidways stairs area
+	ADD input to input (if right +half up, if left +half down)
+
 Debug is too big/dark
 	double resoulution of game window
 debug3d drawing extra box?

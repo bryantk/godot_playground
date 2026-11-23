@@ -37,6 +37,13 @@ class StartBattle extends EventCommandExec:
 			push_warning("EventRunner: start_battle - no troop named \"%s\"." % str(troop_id))
 			_phase = _Phase.DONE
 			return
+		# An empty party loses on the first round, and with allow_defeat that reads as an
+		# ordinary outcome - the field reloads and nothing says why.
+		if Party.active_members().is_empty():
+			push_warning("EventRunner: start_battle - the active party is empty (see %s)." \
+				% Party.SETUP_PATH)
+			_phase = _Phase.DONE
+			return
 
 		var tree := Engine.get_main_loop() as SceneTree
 		BattleTransfer.return_scene = tree.current_scene.scene_file_path \

@@ -66,6 +66,13 @@ var _regrouping: Dictionary[StringName, bool] = {}
 ## walks away, instead of stepping back to their place behind it at once.
 var _holding: Dictionary[StringName, bool] = {}
 
+## Followers catching up after falling too far behind - see [method _start_catch_up].
+## Holds what each one's collision flags were, to put back when it arrives.
+var _catching: Dictionary[StringName, Dictionary] = {}
+
+## How much faster than the leader a catching-up follower walks.
+const _CATCH_UP_SPEED := 2.0
+
 
 func _ready() -> void:
 	Party.changed.connect(func() -> void: _dirty = true)
@@ -131,6 +138,7 @@ func remove_actor(actor: Actor) -> void:
 	if _party_followers.has(actor.actor_id):
 		remove_member(actor.actor_id)
 		return
+	_end_catch_up(actor)
 	_extras.erase(actor.actor_id)
 	if _map != null:
 		_map.occupancy.set_follower(actor.actor_id, false)
@@ -214,12 +222,18 @@ func _spawn(member: PartyMember) -> Actor:
 	actor.actor_id = member.id
 	actor.motion_mode = Actor.MotionMode.GRID
 	actor.set_meta(&"party_follower", true)
+	# The player's own shape, so a follower walking the player's trail of anchor cells
+	# lands centred on the footprint the player left, not on its top-left corner.
+	actor.footprint = _player.footprint
 	root.add_child(actor)
 
 	var adapter := _player.adapter()
 	if adapter != null:
 		_add_axis(actor, "Space", adapter.get_script())
-	_add_axis(actor, "Motion", GridMotion)
+	var follower_motion := _add_axis(actor, "Motion", GridMotion) as GridMotion
+	var leader_motion := _player.motion() as GridMotion
+	if leader_motion != null:
+		follower_motion.direction_count = leader_motion.direction_count
 
 	var player_view := _player.view()
 	var view_node: Node = null
@@ -236,6 +250,9 @@ func _spawn(member: PartyMember) -> Actor:
 		(root as Node3D).position = (template_root as Node3D).position
 
 	template_root.get_parent().add_child(root)
+	# Before the player: a y-sorted parent breaks a tie on y by tree order, and a follower
+	# sharing the player's row (stacked on it at spawn) has to draw behind it.
+	root.get_parent().move_child(root, template_root.get_index())
 	if view_node != null and visual != null:
 		(view_node as ActorView).bind_visual(visual)
 	return actor
@@ -264,6 +281,7 @@ func _on_map_changed(found: MapContext) -> void:
 	_broken.clear()
 	_regrouping.clear()
 	_holding.clear()
+	_catching.clear()
 	_player = null
 	_map = found
 	_dirty = true
@@ -280,7 +298,9 @@ func _record_trail() -> void:
 	if cell == _last_leader_cell:
 		return
 
-	if ActorQueries.manhattan(cell, _last_leader_cell) > 1:
+	# Farther than one step, diagonals included - an 8-way step (stairs) is still a step.
+	var moved := (cell - _last_leader_cell).abs()
+	if maxi(moved.x, moved.z) > 1:
 		# A teleport or a map-internal jump: no footprints to follow. Start a fresh trail
 		# and put everyone on the leader.
 		_trail.clear()
@@ -292,7 +312,7 @@ func _record_trail() -> void:
 	_holding.clear()
 	_trail.push_front(_last_leader_cell)
 	_last_leader_cell = cell
-	var limit := followers().size() + _TRAIL_SLACK
+	var limit := followers().size() * _spacing() + _TRAIL_SLACK
 	while _trail.size() > limit:
 		_trail.pop_back()
 
@@ -304,33 +324,108 @@ func _place(follower: Actor, cell: Vector3i) -> void:
 
 
 ## The cell chain position [param index] should be standing on: its own footprint on the
-## trail, or - while the trail is shorter than the chain (just spawned) - the leader's.
+## trail, or - while the trail is too short to reach it (just spawned) - the oldest
+## footprint there is, which is where everyone started. Waiting there rather than on the
+## leader is what stops a follower with no slot yet walking onto the player.
 func slot_for(index: int) -> Vector3i:
-	if index < _trail.size():
-		return _trail[index]
+	var at := _slot_index(index)
+	if at < _trail.size():
+		return _trail[at]
+	if not _trail.is_empty():
+		return _trail.back()
 	return _player.cell() if is_instance_valid(_player) else Vector3i.ZERO
+
+
+## Where on the trail chain position [param index]'s slot is - possibly past its end.
+func _slot_index(index: int) -> int:
+	return (index + 1) * _spacing() - 1
+
+
+## Trail cells between one follower and the next - [member PlayerController.follow_distance]
+## on the leader.
+func _spacing() -> int:
+	var pc := _player.player_controller() if is_instance_valid(_player) else null
+	return maxi(1, pc.follow_distance) if pc != null else 1
 
 
 func _drive() -> void:
 	var leader_motion := _player.motion()
+	var pc := _player.player_controller()
+	var catch_up := pc.follower_catch_up_distance if pc != null else 0
 	var index := 0
 	for f in followers():
 		var slot := slot_for(index)
+		var at := _slot_index(index)
 		index += 1
 
 		if _broken.has(f.actor_id) or _regrouping.has(f.actor_id) or _holding.has(f.actor_id):
 			continue
 		var motion := f.motion() as GridMotion
-		if motion == null or motion.is_busy() or f.cell() == slot:
+		if motion == null or motion.is_busy():
+			continue
+		if f.cell() == slot:
+			_end_catch_up(f)
+			continue
+
+		var apart := (slot - f.cell()).abs()
+		if _catching.has(f.actor_id) or (catch_up > 0 and maxi(apart.x, apart.z) > catch_up):
+			_start_catch_up(f)
+			if leader_motion != null:
+				motion.speed = leader_motion.speed * _CATCH_UP_SPEED
+			motion.move_to(slot)
 			continue
 		if leader_motion != null:
 			motion.speed = leader_motion.speed
 
-		var delta := slot - f.cell()
-		if ActorQueries.manhattan(f.cell(), slot) == 1:
-			motion.step(delta)
-		else:
-			motion.move_to(slot)
+		motion.step(_next_step(f, slot, at, motion))
+
+
+## The one step [param f] takes toward [param slot] (trail index [param at]).
+##
+## Next to the slot, straight onto it. Further back, along the trail: every pair of
+## neighbouring trail cells is a step the leader was allowed to take, so walking them
+## cannot stall the way a shortcut can - cutting the corner of a staircase, say, which
+## the map refuses, and which a follower would otherwise retry every frame for ever.
+## Off the trail entirely (moved by a cutscene), a straight-line step and the catch-up
+## failsafe behind it.
+func _next_step(f: Actor, slot: Vector3i, at: int, motion: GridMotion) -> Vector3i:
+	var delta := slot - f.cell()
+	var apart := delta.abs()
+	if maxi(apart.x, apart.z) == 1 and (motion.direction_count == 8 or apart.x + apart.z == 1):
+		return delta
+
+	var on := _trail.find(f.cell())
+	if on > at:
+		return _trail[on - 1] - f.cell()
+
+	if motion.direction_count == 8:
+		return delta.sign()
+	return Vector3i(signi(delta.x), 0, 0) if apart.x >= apart.z else Vector3i(0, 0, signi(delta.z))
+
+
+## Lets [param f] through terrain and other actors until it reaches its slot - the
+## failsafe for a follower left too far behind (stuck on a corner, shut out by an NPC)
+## to rejoin by walking. Idempotent.
+func _start_catch_up(f: Actor) -> void:
+	if _catching.has(f.actor_id):
+		return
+	_catching[f.actor_id] = {
+		"terrain": f.through_terrain,
+		"actors": _map.occupancy.phases(f.actor_id),
+	}
+	f.through_terrain = true
+	_map.occupancy.set_phasing(f.actor_id, true)
+
+
+## Puts [param f]'s collision back as it was before [method _start_catch_up].
+func _end_catch_up(f: Actor) -> void:
+	if f == null or not _catching.has(f.actor_id):
+		return
+	var was: Dictionary = _catching[f.actor_id]
+	_catching.erase(f.actor_id)
+	f.through_terrain = bool(was["terrain"])
+	if _map != null:
+		_map.occupancy.set_phasing(f.actor_id, bool(was["actors"]))
 
 
 ## The follower at chain position [param n], counting from 1 - what [code]@follower_1[/code],
@@ -449,6 +544,8 @@ func from_save(state: Dictionary) -> void:
 		_broken[StringName(str(id))] = true
 	_regrouping.clear()
 	_holding.clear()
+	for f in followers():
+		_end_catch_up(f)
 	_trail.clear()
 	_has_last = false
 	_dirty = true

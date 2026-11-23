@@ -233,8 +233,12 @@ func _cancel_actor_prior_motion() -> void:
 	var actor := ctx.self_actor if ctx != null else null
 	if actor == null:
 		return
+	# Only when there is something prior to drop. Unconditionally, the deferred cancel
+	# lands a frame after begin has already started this runner's own first step (a
+	# route starting in GameEvent._ready) and kills that instead - the sprite snapping
+	# straight to where the step was going.
 	var motion := actor.motion()
-	if motion != null:
+	if motion != null and motion.is_busy():
 		motion.call_deferred(&"cancel")
 
 

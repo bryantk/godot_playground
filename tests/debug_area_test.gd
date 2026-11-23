@@ -21,6 +21,7 @@ func _ready() -> void:
 	_test_2d_sizes_itself_from_the_sibling_actors_footprint()
 	_test_2d_keeps_the_authored_size_with_no_actor_beside_it()
 	_test_2d_sizes_itself_from_a_sibling_collider()
+	_test_2d_follows_edits_after_ready()
 	_test_2d_collider_beats_actor_when_both_are_present()
 	_test_2d_an_explicit_target_is_never_overwritten()
 	_test_2d_draws_the_grid_cells_a_sibling_polygon_covers()
@@ -197,6 +198,39 @@ func _test_2d_sizes_itself_from_a_sibling_collider() -> void:
 	_eq(area.target, collider, "auto-search resolves the collider and writes it into target")
 	_eq(area.area_size, Vector2(12, 6), "area_size becomes the shape's own size")
 	_eq(area._rect_pos, Vector2(-4, -4), "the rect centres on the collider's own position")
+
+	placement.free()
+
+
+func _test_2d_follows_edits_after_ready() -> void:
+	_section("DebugArea2D -- follows its target when it is edited after _ready")
+
+	var placement := Node2D.new()
+	add_child(placement)
+	var collider := CollisionShape2D.new()
+	var rect := RectangleShape2D.new()
+	rect.size = Vector2(12, 6)
+	collider.shape = rect
+	placement.add_child(collider)
+	var area := DebugArea2D.new()
+	placement.add_child(area)
+	area._ready()
+
+	# Shown, since at runtime a hidden box does not bother re-deriving anything.
+	var was_menu_open := DebugFlags._menu_open
+	var was_on := DebugFlags.is_category_visible(&"event")
+	DebugFlags._menu_open = true
+	DebugFlags._category_visible[&"event"] = true
+	area.type = DebugFlags.BoxType.EVENT
+
+	rect.size = Vector2(20, 10)
+	collider.position = Vector2(4, 0)
+	area._process(0.0)
+	_eq(area.area_size, Vector2(20, 10), "a resized shape resizes the box")
+	_eq(area._rect_pos, Vector2(-6, -5), "and a moved collider moves it")
+
+	DebugFlags._category_visible[&"event"] = was_on
+	DebugFlags._menu_open = was_menu_open
 
 	placement.free()
 

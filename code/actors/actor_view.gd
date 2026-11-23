@@ -164,6 +164,12 @@ func _after_bind() -> void:
 	_write_visual_offset()
 	if color != Color.WHITE:
 		_write_color()
+	# Put the visual on the body now, not on its first step: until something writes the
+	# offset, the visual sits wherever it was dragged to in the editor, and jumps onto
+	# the body the first time the actor moves. Runtime only - in the editor that
+	# position is the author's to keep.
+	if not Engine.is_editor_hint():
+		_write_offset()
 
 
 func _first_child() -> Node:

@@ -211,6 +211,27 @@ static func zones_at(actor: Actor, cell: Vector3i) -> Array[AreaZone]:
 	return out
 
 
+## Every zone touching any cell of [param actor]'s footprint with its anchor on
+## [param anchor]. This, not [method zones_at], is what membership is decided by: an actor
+## bigger than one cell is in a zone the moment any part of it is, and out only when no
+## part of it is.
+static func zones_under(actor: Actor, anchor: Vector3i) -> Array[AreaZone]:
+	var out: Array[AreaZone] = []
+	if actor == null:
+		return out
+	for cell in actor.footprint_cells_at(anchor):
+		for zone in zones_at(actor, cell):
+			if not out.has(zone):
+				out.append(zone)
+	return out
+
+
+## Would [param actor], anchored on [param anchor], have any part of its footprint in
+## this zone?
+func covers(actor: Actor, anchor: Vector3i) -> bool:
+	return zones_under(actor, anchor).has(self)
+
+
 ## The [AreaZone] child of [param node], or null if it has none.
 static func of(node: Node) -> AreaZone:
 	if node == null:

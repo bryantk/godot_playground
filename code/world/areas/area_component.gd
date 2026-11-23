@@ -26,6 +26,19 @@ enum Affects {
 ## The actor id or event id [constant Affects.TARGET] means. Ignored otherwise.
 @export var target_id: StringName = &""
 
+## Which step a component applies to, relative to the zone. Shared so every component
+## that cares about the direction of a crossing means the same thing by it.
+enum On {
+	BOTH,         ## The step in, the steps within, and the step out.
+	DESTINATION,  ## Only steps that end inside the zone.
+	ORIGIN,       ## Only steps that begin inside the zone.
+}
+
+## Which steps this component acts on. "Inside" is the footprint: a step lands in the zone
+## if any cell of the actor's footprint does, and begins in it if any cell did - so a big
+## actor half on the zone that steps wholly off it is not landing in it.
+@export var applies_on: On = On.BOTH
+
 var _zone: AreaZone = null
 
 
@@ -75,6 +88,31 @@ func applies_to(actor: Actor) -> bool:
 			return actor.actor_id == target_id
 		_:
 			return true
+
+
+## Is the step [param actor] is part-way through in scope, per [member applies_on]? Asked
+## of the zone, which already knows whether that step came in or is going out. Only
+## meaningful for an actor the zone holds.
+func step_in_scope(actor: Actor) -> bool:
+	match applies_on:
+		On.DESTINATION:
+			return _zone.step_enters(actor)
+		On.ORIGIN:
+			return _zone.step_leaves(actor)
+		_:
+			return true
+
+
+## [method step_in_scope] for a step not taken yet, anchor [param from] to anchor
+## [param to].
+func planned_step_in_scope(actor: Actor, from: Vector3i, to: Vector3i) -> bool:
+	match applies_on:
+		On.DESTINATION:
+			return _zone.covers(actor, to)
+		On.ORIGIN:
+			return _zone.covers(actor, from)
+		_:
+			return _zone.covers(actor, from) or _zone.covers(actor, to)
 
 
 func _dispatch(actor: Actor, handler: Callable) -> void:

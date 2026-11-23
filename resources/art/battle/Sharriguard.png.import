@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://dw5ea6yulmu3j"
-path="res://.godot/imported/Inside_A2.png-f73f7a019b107b89fdbd4fee27c4416d.ctex"
+uid="uid://dthms07msv8fv"
+path="res://.godot/imported/Sharriguard.png-b55c3f648cf186341bb4bff94dfc3230.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://resources/art/Inside_A2.png"
-dest_files=["res://.godot/imported/Inside_A2.png-f73f7a019b107b89fdbd4fee27c4416d.ctex"]
+source_file="res://resources/art/battle/Sharriguard.png"
+dest_files=["res://.godot/imported/Sharriguard.png-b55c3f648cf186341bb4bff94dfc3230.ctex"]
 
 [params]
 

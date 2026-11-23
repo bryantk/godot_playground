@@ -4,5 +4,4 @@
 
 [resource]
 script = ExtResource("1_fu6ni")
-direction_count = 8
 view_relative = false

@@ -42,6 +42,10 @@ class_name DebugArea3D extends Node3D
 
 @export var area_size: Vector3 = Vector3.ONE:
 	set(value):
+		# Unchanged is common - _process re-derives this every frame - and a mesh
+		# rebuild is not free.
+		if value == area_size:
+			return
 		area_size = value
 		# Guarded rather than always calling _rebuild(): this setter also fires while
 		# the scene is still being deserialized, before this node has entered the tree
@@ -107,8 +111,16 @@ func refresh() -> void:
 	_sync_visibility()
 
 
+## Re-derived every frame, as [method DebugArea2D._process] explains: in the editor the
+## collider or actor this follows is being edited while the scene is open. Only a real
+## size change rebuilds the mesh (see [member area_size]); moving it is cheap.
 func _process(_delta: float) -> void:
 	_sync_visibility()
+	if Engine.is_editor_hint() or visible:
+		_sync_target()
+		_sync_footprint()
+		if _box != null:
+			_reposition()
 
 
 ## Leaves [member target] alone if it already names something live; otherwise looks

@@ -35,6 +35,15 @@ class_name PlayerController extends Node
 
 @export var profile: InputProfile = null
 
+## Cells between each party follower and the one ahead of it ([FollowerChain]). Raise it
+## for a footprint bigger than 1x1, or followers overlap: a 2x2 player wants 2.
+@export_range(1, 8) var follow_distance: int = 1
+
+## The failsafe for a follower left behind: past this many cells from its place in line
+## it walks at double speed, through terrain and other actors, until it is back. 0 turns
+## the failsafe off.
+@export_range(0, 64) var follower_catch_up_distance: int = 6
+
 ## The rig whose yaw resolves "up on the stick". Left empty, the map's own rig is used
 ## - see [method MapContext.camera_rig] - and failing that input is world-relative,
 ## which is correct for a fixed camera and wrong the moment the view rotates.
@@ -151,7 +160,8 @@ func _think(_delta: float) -> void:
 	var r := rig()
 
 	intent.move = Vector3.ZERO if locked else profile.resolve(raw, r.yaw() if r != null else 0.0)
-	intent.run = Input.is_action_pressed("run")
+	# Cancel doubles as sprint (held ○ on a pad, the classic JRPG layout).
+	intent.run = Input.is_action_pressed("run") or Input.is_action_pressed("cancel")
 	intent.jump = false if locked else Input.is_action_just_pressed("jump")
 	intent.interact = Input.is_action_just_pressed("action")
 	intent.wait = Input.is_action_just_pressed("wait_step")
@@ -160,6 +170,13 @@ func _think(_delta: float) -> void:
 	intent.turn = Vector3i.ZERO
 	if motion() is GridMotion:
 		_decide_step()
+
+	if not locked:
+		# Under the zone or beside it, the two layouts AreaComponent accepts.
+		for zone in _actor.areas():
+			for c in zone.get_children() + zone.get_parent().get_children():
+				if c is InputModifier and (c as InputModifier).zone() == zone:
+					(c as InputModifier).modify(_actor, intent)
 
 
 ## Step, or turn to face without moving? The [code]turn_in_place[/code] modifier

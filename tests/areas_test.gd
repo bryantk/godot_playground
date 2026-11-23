@@ -26,6 +26,8 @@ func _ready() -> void:
 	_test_cardinals()
 	await _test_zone_crossings()
 	await _test_zone_collision_polygon()
+	await _test_input_modifier()
+	await _test_footprint()
 
 	print("")
 	print("  %d passed, %d failed" % [_passed, _failed])
@@ -225,6 +227,113 @@ func _test_zone_collision_polygon() -> void:
 		"body_entered/exited fire the same way for a polygon as for a rectangle shape")
 
 	root.queue_free()
+
+
+# -- Input modifier -----------------------------------------------------------
+
+func _test_input_modifier() -> void:
+	_section("InputModifier -- a '/' staircase turns right into up-right")
+
+	var map := _build_map()
+	var root: Node2D = map["root"]
+	add_child(root)
+	var player := _build_actor(root, map["ctx"], &"player", Vector3i(1, 0, 0))
+	(player.motion() as GridMotion).direction_count = 8
+
+	var stairs := _build_zone(root, &"stairs", Rect2i(Vector2i(2, -3), Vector2i(4, 4)))
+	var mod := InputModifier.new()
+	stairs["zone"].add_child(mod)
+
+	await _step(player, Vector3i(1, 0, 0))          # (1,0) -> (2,0), onto the stairs
+	_ok(player.facing_locked, "facing locks on the way in")
+
+	var intent := InputIntent.new()
+	intent.step = Vector3i(1, 0, 0)
+	mod.modify(player, intent)
+	_eq(intent.step, Vector3i(1, 0, -1), "right climbs")
+	await _step(player, intent.step)
+	_eq(player.cell(), Vector3i(3, 0, -1), "and the actor goes up-right")
+	_eq(player.facing(), Vector3i(1, 0, 0), "still facing right")
+
+	intent.step = Vector3i(-1, 0, 0)
+	mod.modify(player, intent)
+	_eq(intent.step, Vector3i(-1, 0, 1), "left descends")
+	_eq(player.facing(), Vector3i(-1, 0, 0), "facing left, not down")
+
+	intent.step = Vector3i(0, 0, -1)
+	mod.modify(player, intent)
+	_eq(intent.step, Vector3i(0, 0, -1), "straight up is left alone")
+
+	# A zone one cell big: standing in it, the up-right diagonal lands outside, the same
+	# as stepping off the side of a flight wider than the actor.
+	var narrow := _build_zone(root, &"narrow", Rect2i(Vector2i(10, 0), Vector2i(1, 1)))
+	var side := InputModifier.new()
+	narrow["zone"].add_child(side)
+	var hiker := _build_actor(root, map["ctx"], &"hiker", Vector3i(9, 0, 0))
+	(hiker.motion() as GridMotion).direction_count = 8
+	await _step(hiker, Vector3i(1, 0, 0))           # onto (10,0)
+	intent.step = Vector3i(1, 0, 0)
+	side.modify(hiker, intent)
+	_eq(intent.step, Vector3i(1, 0, 0), "a step whose diagonal lands off the zone stays level")
+	side.applies_on = AreaComponent.On.ORIGIN
+	intent.step = Vector3i(1, 0, 0)
+	side.modify(hiker, intent)
+	_eq(intent.step, Vector3i(1, 0, -1), "unless applies_on says the origin is enough")
+	_eq(hiker.facing(), Vector3i(1, 0, 0), "facing follows the horizontal either way")
+
+	# Wall off the next diagonal up: the step keeps its horizontal half.
+	var wall := _build_actor(root, map["ctx"], &"wall", Vector3i(4, 0, -2))
+	await get_tree().process_frame
+	intent.step = Vector3i(1, 0, 0)
+	mod.modify(player, intent)
+	_eq(intent.step, Vector3i(1, 0, 0), "a blocked climb drops its vertical part")
+	wall.get_parent().queue_free()
+	await get_tree().process_frame
+
+	await _step(player, Vector3i(-1, 0, 1))         # (3,-1) -> (2,0)
+	await _step(player, Vector3i(-1, 0, 1))         # (2,0) -> (1,1), off the stairs
+	_ok(not player.facing_locked, "facing lock is put back on the way out")
+
+	root.queue_free()
+	await get_tree().process_frame
+
+
+# -- Footprints ---------------------------------------------------------------
+
+func _test_footprint() -> void:
+	_section("AreaComponent -- applies_on with a 2x2 footprint")
+
+	var map := _build_map()
+	var root: Node2D = map["root"]
+	add_child(root)
+	# Zone is the single column x = 4. A 2x2 anchored at (2,5) covers x 2..3: off it.
+	var strip := _build_zone(root, &"strip", Rect2i(Vector2i(4, 4), Vector2i(1, 4)))
+	var zone: AreaZone = strip["zone"]
+	var mod: SpeedModifier = strip["modifier"]
+	mod.applies_on = AreaComponent.On.DESTINATION
+	var big := _build_actor(root, map["ctx"], &"big", Vector3i(2, 0, 5))
+	big.footprint = Vector3i(2, 1, 2)
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+
+	_ok(not zone.covers(big, Vector3i(2, 0, 5)), "anchor (2,5): no part on the zone")
+	_ok(zone.covers(big, Vector3i(3, 0, 5)), "anchor (3,5): the right half is on it")
+
+	await _step(big, Vector3i(1, 0, 0))             # anchor 2 -> 3, right half onto x = 4
+	_ok(big.in_area(zone), "in the zone though the anchor cell is not")
+	_ok(mod.planned_step_in_scope(big, Vector3i(3, 0, 5), Vector3i(3, 0, 6)),
+		"DESTINATION: moving along with part still on it counts")
+	_ok(not mod.planned_step_in_scope(big, Vector3i(3, 0, 5), Vector3i(2, 0, 5)),
+		"DESTINATION: stepping wholly off does not")
+	mod.applies_on = AreaComponent.On.ORIGIN
+	_ok(mod.planned_step_in_scope(big, Vector3i(3, 0, 5), Vector3i(2, 0, 5)),
+		"ORIGIN: the same step off counts, it began on the zone")
+
+	await _step(big, Vector3i(-1, 0, 0))            # anchor 3 -> 2, wholly off
+	_ok(not big.in_area(zone), "and is out once no part is on it")
+
+	root.queue_free()
+	await get_tree().process_frame
 
 
 # -- Building -----------------------------------------------------------------

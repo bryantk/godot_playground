@@ -26,6 +26,7 @@ func _ready() -> void:
 	_test_default_footprint_and_no_map_offset_is_zero()
 	_test_footprint_centres_the_sprite_on_the_whole_footprint()
 	_test_map_offset_and_footprint_correction_both_apply()
+	_test_an_authored_offset_wins()
 
 	print("")
 	print("  %d passed, %d failed" % [_passed, _failed])
@@ -60,6 +61,16 @@ func _test_map_offset_and_footprint_correction_both_apply() -> void:
 	(rig["body"] as Node).free()
 
 
+func _test_an_authored_offset_wins() -> void:
+	_section("visual_offset -- a value authored on the view is kept, not recomputed")
+
+	var rig := _build(Vector3(8, 0, 8), Vector3i(2, 1, 2), Vector2(-1, 3), Vector2(20, -10))
+	_eq((rig["view"] as ActorView).visual_offset, Vector2(20, -10), "the authored offset survives _ready")
+	_eq(((rig["body"] as Node).get_node("Sprite") as Sprite2D).offset, Vector2(20, -10),
+		"and is what the sprite is drawn with")
+	(rig["body"] as Node).free()
+
+
 # -- Test rig ------------------------------------------------------------------------
 
 ## Builds one actor (with a real [SpriteView2D]/[Sprite2D] visual) - and nothing
@@ -67,7 +78,8 @@ func _test_map_offset_and_footprint_correction_both_apply() -> void:
 ## [PlayerController], never a [GameEvent]) - on a [MapContext] with the given
 ## [param cell_size] and [param map_offset], and returns the pushed [ActorView] for
 ## inspection.
-func _build(cell_size: Vector3, footprint: Vector3i, map_offset: Vector2 = Vector2.ZERO) -> Dictionary:
+func _build(cell_size: Vector3, footprint: Vector3i, map_offset: Vector2 = Vector2.ZERO,
+		authored: Vector2 = Vector2.ZERO) -> Dictionary:
 	var root := Node2D.new()
 	add_child(root)
 
@@ -98,7 +110,8 @@ func _build(cell_size: Vector3, footprint: Vector3i, map_offset: Vector2 = Vecto
 	var view := Node.new()
 	view.set_script(load("res://code/actors/views/sprite_view_2d.gd"))
 	view.name = "View"
-	view.set("visual_path", NodePath("../Sprite"))
+	view.set("visual_path", NodePath("../../Sprite"))
+	view.set("visual_offset", authored)
 	actor.add_child(view)
 
 	root.add_child(body)

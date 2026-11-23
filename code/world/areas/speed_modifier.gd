@@ -23,14 +23,6 @@ enum Match {
 	ALL,  ## Affected only if every cardinal of the heading is checked. North-west needs north and west both.
 }
 
-## Which step this applies to, relative to the zone. The default catches both the step
-## coming in and the step going out, which is what mud is; [constant On.DESTINATION] is
-## the one to pick when only the arrival should be slow.
-enum On {
-	BOTH,         ## The step in, the steps within, and the step out.
-	DESTINATION,  ## Only steps that end inside the zone.
-	ORIGIN,       ## Only steps that begin inside the zone.
-}
 
 ## Multiplied into the actor's speed. Below 1 is slower; above 1 is faster, which is the
 ## same component with a different number rather than a second one.
@@ -44,7 +36,6 @@ enum On {
 @export var match_mode: Match = Match.ANY
 @export_group("")
 
-@export var applies_on: On = On.BOTH
 
 
 ## The scale for an actor travelling [param dir], or 1.0 when this component has nothing
@@ -53,23 +44,11 @@ enum On {
 func scale_for(actor: Actor, dir: Vector3) -> float:
 	if _zone == null or not _zone.has_actor(actor):
 		return 1.0
-	if not _applies_to_step(actor):
+	if not step_in_scope(actor):
 		return 1.0
 	if not _matches(dir):
 		return 1.0
 	return scale
-
-
-## Whether this step's ends put it in scope, asked of the zone rather than recomputed:
-## the zone already knows whether the step it is mid-way through came in or is going out.
-func _applies_to_step(actor: Actor) -> bool:
-	match applies_on:
-		On.DESTINATION:
-			return _zone.step_enters(actor)
-		On.ORIGIN:
-			return _zone.step_leaves(actor)
-		_:
-			return true
 
 
 ## Does [param dir] count, per the four bools?

@@ -66,28 +66,6 @@
 					]
 				},
 				{
-					"id": "n1",
-					"title": "change_map_marker",
-					"position": {
-						"x": 100,
-						"y": 0
-					},
-					"command": "change_map_marker",
-					"args": {
-						"map": "res://games/isoish/isoish_grid_demo.tscn",
-						"marker": "arrival",
-						"fade_out": 0.4,
-						"fade_in": 0.4,
-						"facing": "n"
-					},
-					"outputs": [
-						{
-							"flow": "next",
-							"target": "n2"
-						}
-					]
-				},
-				{
 					"id": "n2",
 					"title": "say",
 					"position": {
@@ -120,6 +98,28 @@
 						{
 							"flow": "next",
 							"target": ""
+						}
+					]
+				},
+				{
+					"id": "n1",
+					"title": "change_map_marker",
+					"position": {
+						"x": 100,
+						"y": 0
+					},
+					"command": "change_map_marker",
+					"args": {
+						"map": "res://games/isoish/isoish_grid_demo.tscn",
+						"marker": "arrival",
+						"fade_out": 0.4,
+						"fade_in": 0.4,
+						"facing": "n"
+					},
+					"outputs": [
+						{
+							"flow": "next",
+							"target": "n2"
 						}
 					]
 				}

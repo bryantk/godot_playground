@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://dmdtv0gmhb16a"
-path="res://.godot/imported/Inside_A4.png-a1547bb7ea6e8829aeb208bd621a480e.ctex"
+uid="uid://1futqa7gnst8"
+path="res://.godot/imported/Hero_1.png-2ddb81ba35adc82ec157d74968fcdabc.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://resources/art/Inside_A4.png"
-dest_files=["res://.godot/imported/Inside_A4.png-a1547bb7ea6e8829aeb208bd621a480e.ctex"]
+source_file="res://resources/art/character/Hero_1.png"
+dest_files=["res://.godot/imported/Hero_1.png-2ddb81ba35adc82ec157d74968fcdabc.ctex"]
 
 [params]
 

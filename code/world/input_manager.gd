@@ -60,12 +60,12 @@ func _input(event: InputEvent) -> void:
 		_send(&"action", event.is_pressed())
 	elif event.is_action(&"cancel"):
 		_send(&"cancel", event.is_pressed())
-	elif event.keycode == KEY_R:
-		_send(&"debug", event.is_pressed())
-	elif event.keycode == KEY_T:
-		_send(&"debug2", event.is_pressed())
-	elif event.keycode == KEY_P:
+	elif event.is_action(&"pause"):
 		_send(&"pause", event.is_pressed())
+	elif event is InputEventKey:
+		match event.keycode:
+			KEY_R: _send(&"debug", event.is_pressed())
+			KEY_T: _send(&"debug2", event.is_pressed())
 
 func _send(method: StringName, pressed: bool) -> bool:
 	if target == null or not target.has_method(method):
