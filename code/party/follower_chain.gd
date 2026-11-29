@@ -255,6 +255,9 @@ func _spawn(member: PartyMember) -> Actor:
 	root.get_parent().move_child(root, template_root.get_index())
 	if view_node != null and visual != null:
 		(view_node as ActorView).bind_visual(visual)
+		# The player's own nudge, authored or auto - left at zero, Actor._ready would add
+		# its own footprint correction on top of a player that may have skipped it.
+		(view_node as ActorView).set_visual_offset(player_view.visual_offset)
 	return actor
 
 

@@ -1,7 +1,9 @@
 extends CanvasLayer
 
-## The debug-category overlay [DebugFlags] builds for itself, in a debug build only
-## (see [method DebugFlags._ready]) - a plain list of the six toggleable categories
+## The debug-category overlay [DebugFlags] instances for itself from
+## [code]debug_menu.tscn[/code], in a debug build only (see [method DebugFlags._ready]).
+## The scene owns the layout and look; this script finds its parts by unique name
+## ([code]%Name[/code]) and only drives them - a plain list of the six toggleable categories
 ## ([member DebugFlags.CATEGORIES]), each line showing its own key and current on/off
 ## state. Hidden until [code]~[/code] opens it ([signal DebugFlags.menu_opened_changed]);
 ## [signal DebugFlags.category_toggled] is what keeps a line's own text current without
@@ -9,47 +11,30 @@ extends CanvasLayer
 ## the game keeps running while this is open, the same as the single flag it replaces
 ## never paused anything either.
 
-## [member DebugFlags.CATEGORIES], spelled out for the label text - kept here rather
-## than in [DebugFlags] itself since nothing there needs a human-readable name, only
-## the [StringName] key.
-const _LABELS := ["Event", "Area", "Transfer Marker", "Actor", "Passability", "Interact", "Route"]
-
+## One label per [member DebugFlags.CATEGORIES] entry, in order - the first children of
+## [code]%Categories[/code] in the scene.
 var _lines: Array[Label] = []
 
-var font_size := 10
+## Each [member _lines] label's display name, read from its authored text in the scene
+## before the first repaint turns it into "[key] Name: ON" - rename a category there.
+var _names: Array[String] = []
 
-## The seventh line, key 0 - [member DebugFlags.force_fast_forward] is a continuous
-## hold state, not a press-to-flip category, so this is repainted every frame in
-## [method _process] instead of off a signal the way [member _lines] are.
-var _fast_forward_line: Label = null
+## The key-0 line - [member DebugFlags.force_fast_forward] is a continuous hold state,
+## not a press-to-flip category, so this is repainted every frame in [method _process]
+## instead of off a signal the way [member _lines] are.
+@onready var _fast_forward_line: Label = %FastForward
 
 
 func _ready() -> void:
-	layer = 100
-	visible = false
+	for child in %Categories.get_children():
+		if child is Label and child != _fast_forward_line:
+			_lines.append(child)
+			_names.append(child.text)
+	assert(_lines.size() == DebugFlags.CATEGORIES.size(),
+		"debug_menu.tscn needs one %Categories label per DebugFlags.CATEGORIES entry")
 
-	var panel := PanelContainer.new()
-	add_child(panel)
-
-	var box := VBoxContainer.new()
-	panel.add_child(box)
-
-	var grid := GridContainer.new()
-	grid.set_columns(2)
-	box.add_child(grid)
-
-	for i in DebugFlags.CATEGORIES.size():
-		var line := Label.new()
-		line.add_theme_font_size_override("font_size", font_size)
-		grid.add_child(line)
-		_lines.append(line)
-
-	_fast_forward_line = Label.new()
-	_fast_forward_line.add_theme_font_size_override("font_size", font_size)
-	grid.add_child(_fast_forward_line)
-
-	_build_replay_controls(box)
-	_build_terminal(box)
+	_connect_replay_controls()
+	_connect_terminal()
 
 	_repaint_all()
 
@@ -71,45 +56,25 @@ func _process(_delta: float) -> void:
 
 # -- Input capture / replay ---------------------------------------------------
 
-var _record_button: Button = null
+@onready var _record_button: Button = %Record
+@onready var _cancel_button: Button = %StopReplay
+@onready var _replay_status: Label = %ReplayStatus
+## The [code]%ReplaySlots[/code] buttons, slot 1 first.
 var _replay_buttons: Array[Button] = []
-var _cancel_button: Button = null
-var _replay_status: Label = null
 
 ## What the status line shows when nothing is recording or playing - the last thing done.
 var _replay_note := "idle"
 
 
-func _build_replay_controls(box: VBoxContainer) -> void:
-	box.add_child(HSeparator.new())
-
-	var heading := Label.new()
-	heading.text = "Input replay"
-	heading.add_theme_font_size_override("font_size", font_size - 4)
-	box.add_child(heading)
-
-	var row := HBoxContainer.new()
-	box.add_child(row)
-
-	_record_button = Button.new()
+func _connect_replay_controls() -> void:
 	_record_button.pressed.connect(_on_record_pressed)
-	row.add_child(_record_button)
-
-	for slot in range(1, InputReplay.SLOT_COUNT + 1):
-		var button := Button.new()
-		button.text = "Replay %d" % slot
-		button.pressed.connect(_on_replay_pressed.bind(slot))
-		row.add_child(button)
-		_replay_buttons.append(button)
-
-	_cancel_button = Button.new()
-	_cancel_button.text = "Stop replay"
 	_cancel_button.pressed.connect(_on_stop_replay_pressed)
-	row.add_child(_cancel_button)
-
-	_replay_status = Label.new()
-	box.add_child(_replay_status)
-	box.add_theme_font_size_override("font_size", font_size)
+	for child in %ReplaySlots.get_children():
+		if child is Button:
+			_replay_buttons.append(child)
+			child.pressed.connect(_on_replay_pressed.bind(_replay_buttons.size()))
+	assert(_replay_buttons.size() == InputReplay.SLOT_COUNT,
+		"debug_menu.tscn needs one %ReplaySlots button per InputReplay.SLOT_COUNT")
 	_repaint_replay()
 
 
@@ -187,7 +152,7 @@ func _repaint_all() -> void:
 
 
 func _set_line(i: int, shown: bool) -> void:
-	_lines[i].text = "[%d] %s: %s" % [i + 1, _LABELS[i], "ON" if shown else "OFF"]
+	_lines[i].text = "[%d] %s: %s" % [i + 1, _names[i], "ON" if shown else "OFF"]
 
 
 # -- Terminal -----------------------------------------------------------------
@@ -196,8 +161,8 @@ func _set_line(i: int, shown: bool) -> void:
 const _TERMINAL_LINES := 4
 const _HISTORY_LIMIT := 100
 
-var _terminal_output: RichTextLabel = null
-var _terminal_input: LineEdit = null
+@onready var _terminal_output: RichTextLabel = %TerminalOutput
+@onready var _terminal_input: LineEdit = %TerminalInput
 
 ## Prior submissions, oldest first, walked with Up/Down. [member _history_cursor] is an
 ## index into it, or [code]_history.size()[/code] when sitting on the fresh line.
@@ -210,28 +175,11 @@ var _history_cursor := 0
 var _holding_mode := false
 
 
-func _build_terminal(box: VBoxContainer) -> void:
-	box.add_child(HSeparator.new())
-
-	var heading := Label.new()
-	heading.text = "Terminal (GDScript expression on GameState - Up/Down history, Tab completes, Esc leaves)"
-	heading.add_theme_font_size_override("font_size", font_size)
-	box.add_child(heading)
-
-	_terminal_output = RichTextLabel.new()
-	_terminal_output.custom_minimum_size = Vector2(420, 60)
-	_terminal_output.scroll_following = true
-	_terminal_output.fit_content = false
-	box.add_child(_terminal_output)
-
-	_terminal_input = LineEdit.new()
-	_terminal_input.placeholder_text = "e.g. var_get(\"chapter\")   or   set_flag(\"door_open\")"
-	_terminal_input.keep_editing_on_text_submit = true
+func _connect_terminal() -> void:
 	_terminal_input.text_submitted.connect(_on_terminal_submitted)
 	_terminal_input.gui_input.connect(_on_terminal_gui_input)
 	_terminal_input.focus_entered.connect(_on_terminal_focus_entered)
 	_terminal_input.focus_exited.connect(_on_terminal_focus_exited)
-	box.add_child(_terminal_input)
 
 
 func _on_terminal_focus_entered() -> void:

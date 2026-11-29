@@ -7,6 +7,7 @@ extends Node
 ##     godot --headless --path . res://tests/debug_terminal_test.tscn
 
 const DebugMenu := preload("res://code/world/debug/debug_menu.gd")
+const DebugMenuScene := preload("res://code/world/debug/debug_menu.tscn")
 
 var _passed := 0
 var _failed := 0
@@ -18,7 +19,7 @@ func _ready() -> void:
 	print("")
 
 	GameState.clear()
-	var menu: Node = DebugMenu.new()
+	var menu: Node = DebugMenuScene.instantiate()
 	add_child(menu)
 
 	_section("terminal -- GDScript expressions run with GameState as the base")

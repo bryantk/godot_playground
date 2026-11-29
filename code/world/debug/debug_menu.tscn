@@ -1,0 +1,129 @@
+[gd_scene format=3 uid="uid://oahw08suri3a"]
+
+[ext_resource type="Script" uid="uid://lb1lkptuv5x2" path="res://code/world/debug/debug_menu.gd" id="1_menu"]
+
+[node name="DebugMenu" type="CanvasLayer" unique_id=1184877755]
+layer = 100
+visible = false
+script = ExtResource("1_menu")
+
+[node name="Panel" type="PanelContainer" parent="." unique_id=952174219]
+modulate = Color(1, 1, 1, 0.2509804)
+
+[node name="Box" type="VBoxContainer" parent="Panel" unique_id=834071219]
+layout_mode = 2
+
+[node name="Categories" type="GridContainer" parent="Panel/Box" unique_id=1056805403]
+unique_name_in_owner = true
+layout_mode = 2
+columns = 4
+
+[node name="Event" type="Label" parent="Panel/Box/Categories" unique_id=109515375]
+layout_mode = 2
+theme_override_font_sizes/font_size = 10
+text = "Event"
+
+[node name="Area" type="Label" parent="Panel/Box/Categories" unique_id=758181636]
+layout_mode = 2
+theme_override_font_sizes/font_size = 10
+text = "Area"
+
+[node name="TransferMarker" type="Label" parent="Panel/Box/Categories" unique_id=715061297]
+layout_mode = 2
+theme_override_font_sizes/font_size = 10
+text = "Transfer Marker"
+
+[node name="Actor" type="Label" parent="Panel/Box/Categories" unique_id=1610258041]
+layout_mode = 2
+theme_override_font_sizes/font_size = 10
+text = "Actor"
+
+[node name="Passability" type="Label" parent="Panel/Box/Categories" unique_id=538426995]
+layout_mode = 2
+theme_override_font_sizes/font_size = 10
+text = "Passability"
+
+[node name="Interact" type="Label" parent="Panel/Box/Categories" unique_id=922972241]
+layout_mode = 2
+theme_override_font_sizes/font_size = 10
+text = "Interact"
+
+[node name="Route" type="Label" parent="Panel/Box/Categories" unique_id=557262562]
+layout_mode = 2
+theme_override_font_sizes/font_size = 10
+text = "Route"
+
+[node name="FastForward" type="Label" parent="Panel/Box/Categories" unique_id=1076540115]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_font_sizes/font_size = 10
+text = "[0] Fast Forward: OFF"
+
+[node name="ReplaySeparator" type="HSeparator" parent="Panel/Box" unique_id=280292823]
+layout_mode = 2
+
+[node name="ReplayHeading" type="Label" parent="Panel/Box" unique_id=1249311463]
+layout_mode = 2
+theme_override_font_sizes/font_size = 6
+text = "Input replay"
+
+[node name="ReplayRow" type="HBoxContainer" parent="Panel/Box" unique_id=2136893830]
+layout_mode = 2
+
+[node name="Record" type="Button" parent="Panel/Box/ReplayRow" unique_id=1308117223]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_font_sizes/font_size = 10
+text = "Record"
+
+[node name="ReplaySlots" type="HBoxContainer" parent="Panel/Box/ReplayRow" unique_id=877009881]
+unique_name_in_owner = true
+layout_mode = 2
+
+[node name="Replay1" type="Button" parent="Panel/Box/ReplayRow/ReplaySlots" unique_id=528147261]
+layout_mode = 2
+theme_override_font_sizes/font_size = 10
+text = "Replay 1"
+
+[node name="Replay2" type="Button" parent="Panel/Box/ReplayRow/ReplaySlots" unique_id=1463995298]
+layout_mode = 2
+theme_override_font_sizes/font_size = 10
+text = "Replay 2"
+
+[node name="Replay3" type="Button" parent="Panel/Box/ReplayRow/ReplaySlots" unique_id=1270659609]
+layout_mode = 2
+theme_override_font_sizes/font_size = 10
+text = "Replay 3"
+
+[node name="StopReplay" type="Button" parent="Panel/Box/ReplayRow" unique_id=1191313551]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_font_sizes/font_size = 10
+text = "Stop replay"
+
+[node name="ReplayStatus" type="Label" parent="Panel/Box" unique_id=1617071866]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_font_sizes/font_size = 8
+text = "idle"
+
+[node name="TerminalSeparator" type="HSeparator" parent="Panel/Box" unique_id=425241764]
+layout_mode = 2
+
+[node name="TerminalHeading" type="Label" parent="Panel/Box" unique_id=726600120]
+layout_mode = 2
+theme_override_font_sizes/font_size = 8
+text = "Terminal (GDScript expression on GameState - Up/Down history, Tab completes, Esc leaves)"
+
+[node name="TerminalOutput" type="RichTextLabel" parent="Panel/Box" unique_id=1240967984]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(420, 40)
+layout_mode = 2
+scroll_following = true
+
+[node name="TerminalInput" type="LineEdit" parent="Panel/Box" unique_id=1179380229]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_font_sizes/font_size = 14
+placeholder_text = "e.g. var_get(\"chapter\")   or   set_flag(\"door_open\")"
+keep_editing_on_text_submit = true

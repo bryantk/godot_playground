@@ -113,7 +113,7 @@ signal menu_opened_changed(open: bool)
 ## repainting its own label - can react instead of polling every frame.
 signal category_toggled(category: StringName, shown: bool)
 
-const _DebugMenu := preload("res://code/world/debug/debug_menu.gd")
+const _DebugMenu := preload("res://code/world/debug/debug_menu.tscn")
 
 
 ## Builds the debug-menu overlay only in a debug build - nothing to remember to strip
@@ -130,7 +130,7 @@ func _ready() -> void:
 		return
 	for category in CATEGORIES:
 		_category_visible[category] = true
-	add_child(_DebugMenu.new())
+	add_child(_DebugMenu.instantiate())
 
 
 func is_menu_open() -> bool:
