@@ -635,6 +635,11 @@ func jump_to(cell: Vector3i, height: float) -> String:
 	_jump_key = _next_key("jump")
 	_jumping = true
 	set_process(true)
+	# Pushed back now, in the frame the body snaps - as _commit_step does for a step.
+	# Left to the next _process_jump, the sprite draws one frame at the landing first.
+	var view := _actor.view()
+	if view != null:
+		view.set_step_offset(_jump_back)
 
 	# Published at commit like a step, so the jumper's own event re-registers at the
 	# landing cell and touch triggers there fire.
