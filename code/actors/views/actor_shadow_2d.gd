@@ -1,8 +1,13 @@
 class_name ActorShadow2D extends Node2D
 
 ## A blob shadow for a 2D actor: a black circle under the sprite's feet that shrinks and
-## fades with height - a jump's arc, plus how far the [HeightRegion] ground beneath it
-## sits below the actor. Jumping over a lower patch drops the shadow onto that patch.
+## fades with height - a jump's arc, plus how far down the screen the ground under it is.
+##
+## [b]Ground[/b] is found by marching down the screen from the cell the sprite is over,
+## one map tile at a time, up to [member max_drop_tiles]: the first tile whose paint has
+## any open side ([method Passability.directions]) is where the shadow lands. In
+## top-down tile art a cliff face is unpathable and the lower ground is drawn below it,
+## so jumping over a gap drops the shadow onto that ground. None within reach: hidden.
 ## The 2D counterpart of [ActorShadow].
 ##
 ## A direct child of the body, a sibling of [Actor] and the sprite, like [ActorShadow].
@@ -22,7 +27,11 @@ class_name ActorShadow2D extends Node2D
 @export_range(0.0, 1.0, 0.01) var opacity: float = 0.5
 
 ## Pixels above the ground at which the shadow is at [member min_scale] and invisible.
-@export var max_height: float = 24.0
+## Counts the drop to lower ground too, so keep it above [member max_drop_tiles] tiles.
+@export var max_height: float = 96.0
+
+## How many map tiles down the screen to look for ground before giving up.
+@export var max_drop_tiles: int = 4
 
 ## Size at [member max_height], as a fraction of [member radius].
 @export_range(0.05, 1.0, 0.01) var min_scale: float = 0.4
@@ -31,9 +40,9 @@ class_name ActorShadow2D extends Node2D
 @export var foot_offset: Vector2 = Vector2(0, 8)
 
 var _actor: Actor = null
-## Levels the ground under the shadow sits below the actor - refreshed on the physics
-## step, since [method HeightRegion.height_at] is a physics query.
-var _drop_levels: int = 0
+## Pixels down the screen to the ground, or -1 with none in reach - refreshed on the
+## physics step, since [method Passability.directions] can be a physics query.
+var _drop: float = 0.0
 
 
 func _ready() -> void:
@@ -51,24 +60,28 @@ func _ready() -> void:
 func _physics_process(_delta: float) -> void:
 	var ctx := _actor.context() if _actor != null else null
 	if ctx == null:
-		_drop_levels = 0
+		_drop = 0.0
 		return
 	# The anchor cell the sprite is crossing - not the foot point, which on a plateau's
 	# edge can sit over the cell below and drop the shadow while standing still.
 	var view := _actor.view()
 	var off := view.offset() if view != null else Vector3.ZERO
-	var ground := ctx.cell_of(_actor.world_position() + Vector3(off.x, 0.0, off.z))
-	_drop_levels = HeightRegion.height_at(ctx, _actor.cell()) - HeightRegion.height_at(ctx, ground)
+	var start := ctx.cell_of(_actor.world_position() + Vector3(off.x, 0.0, off.z))
+	var tile := ctx.effective_map_cell_size().z
+	var per_tile := maxi(1, roundi(tile / ctx.cell_size.z))
+	_drop = -1.0
+	for k in max_drop_tiles + 1:
+		if Passability.directions(ctx, start + Vector3i(0, 0, k * per_tile)) != 0:
+			_drop = k * tile
+			break
 
 
 func _process(_delta: float) -> void:
 	var view := _actor.view() if _actor != null else null
 	if view == null:
 		return
-	var ctx := _actor.context()
-	var px := ctx.mock_height_pixels if ctx != null else 0.0
-	var drop := maxf(0.0, _drop_levels * px)
-	visible = view.visible or _actor.show_shadow_override
+	visible = (view.visible or _actor.show_shadow_override) and _drop >= 0.0
+	var drop := maxf(0.0, _drop)
 	position = _ground_point() + Vector2(0.0, drop)
 
 	var t := clampf((view.offset().y + drop) / maxf(0.001, max_height), 0.0, 1.0)

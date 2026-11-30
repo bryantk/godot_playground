@@ -30,6 +30,7 @@ func _ready() -> void:
 	await _test_footprint()
 	await _test_pathability_modifier()
 	await _test_height_jump()
+	await _test_shadow_2d()
 
 	print("")
 	print("  %d passed, %d failed" % [_passed, _failed])
@@ -447,25 +448,6 @@ func _test_height_jump() -> void:
 		await get_tree().process_frame
 	_ok(not walker.motion().is_busy(), "the arc lands")
 
-	# The shadow: on the ground at rest, then mid-jump over the lower gap at (1,0).
-	var shadow := ActorShadow2D.new()
-	walker.get_parent().add_child(shadow)
-	await get_tree().process_frame
-	shadow._physics_process(0.0)
-	shadow._process(0.0)
-	_eq(shadow.position, walker.view().visual_offset + shadow.foot_offset, "the shadow sits at the feet")
-	_near(shadow.modulate.a, shadow.opacity, "full opacity on the ground")
-	walker.view().set_step_offset(Vector3(-12.0, 6.0, 0.0))   # over (1,0), 6 px up
-	shadow._physics_process(0.0)
-	shadow._process(0.0)
-	var drop := ctx.mock_height_pixels
-	_near(shadow.position.y, walker.view().visual_offset.y + shadow.foot_offset.y + drop,
-		"over a lower patch it drops onto that patch")
-	var t := (6.0 + drop) / shadow.max_height
-	_near(shadow.scale.x, lerpf(1.0, shadow.min_scale, t), "it shrinks with height above the ground")
-	_near(shadow.modulate.a, shadow.opacity * (1.0 - t), "and fades")
-	walker.view().cancel_step_offset()
-	shadow.queue_free()
 
 	var wall := _height_zone(root, &"wall", Rect2i(1, 0, 1, 1), 2)
 	await get_tree().physics_frame
@@ -498,6 +480,55 @@ func _test_height_jump() -> void:
 	await get_tree().physics_frame
 	_eq(HeightRegion.height_at(ctx, Vector3i(3, 0, 0)), 1, "a moved region answers at its new cell")
 	_eq(HeightRegion.height_at(ctx, Vector3i(2, 0, 0)), 0, "and no longer at its old one")
+
+	root.queue_free()
+	await get_tree().process_frame
+
+
+func _test_shadow_2d() -> void:
+	_section("ActorShadow2D -- shrinks, fades and drops to the ground below a cliff face")
+	var map := _build_map()
+	var root: Node2D = map["root"]
+	var ctx: MapContext = map["ctx"]
+	var layer := TileMapLayer.new()
+	layer.name = "Pathing"
+	layer.tile_set = load("res://games/jrpg/jrpg_pathing.tres")
+	root.add_child(layer)
+	ctx.collision_node = ^"../Pathing"
+	# Column x=5: a two-tile cliff face (mask 0) with open ground under it at z=2.
+	layer.set_cell(Vector2i(5, 0), 0, Vector2i(0, 0))
+	layer.set_cell(Vector2i(5, 1), 0, Vector2i(0, 0))
+	add_child(root)
+	var walker: Actor = map["actor"]          # at (0,0), open ground
+	walker.get_parent().position = Space.as_v2(ctx.cell_centre(Vector3i(6, 0, 0)))
+	ctx.occupancy.place(walker.actor_id, Vector3i(6, 0, 0))
+	var shadow := ActorShadow2D.new()
+	walker.get_parent().add_child(shadow)
+	await get_tree().physics_frame
+	await get_tree().process_frame
+
+	var view := walker.view()
+	var feet := view.visual_offset + shadow.foot_offset
+	shadow._physics_process(0.0)
+	shadow._process(0.0)
+	_eq(shadow.position, feet, "standing on open ground it sits at the feet")
+	_near(shadow.modulate.a, shadow.opacity, "full opacity")
+	_near(shadow.scale.x, 1.0, "full size")
+
+	view.set_step_offset(Vector3(-12.0, 6.0, 0.0))   # over the cliff face at (5,0), 6 px up
+	shadow._physics_process(0.0)
+	shadow._process(0.0)
+	_near(shadow.position.y, feet.y + 32.0, "over a cliff face it marches down two tiles to the ground")
+	var t := (6.0 + 32.0) / shadow.max_height
+	_near(shadow.scale.x, lerpf(1.0, shadow.min_scale, t), "smaller with the drop and the arc")
+	_near(shadow.modulate.a, shadow.opacity * (1.0 - t), "and lighter")
+	_ok(shadow.visible, "still shown")
+
+	for z in range(2, 5):
+		layer.set_cell(Vector2i(5, z), 0, Vector2i(0, 0))
+	shadow._physics_process(0.0)
+	shadow._process(0.0)
+	_ok(not shadow.visible, "no ground within four tiles: hidden")
 
 	root.queue_free()
 	await get_tree().process_frame
