@@ -461,6 +461,17 @@ func _test_height_jump() -> void:
 	_eq(walker.motion().plan_jump(W), null, "an occupied landing refuses the jump")
 	ctx.occupancy.place(npc.actor_id, Vector3i(2, 0, 1))
 
+	# Flat ground is all height 0: the jump reaches its full range, not the next cell.
+	var flat := _build_actor(root, ctx, &"flat", Vector3i(0, 0, 5))
+	await get_tree().process_frame
+	_eq(flat.motion().plan_jump(E), Vector3i(2, 0, 5), "on flat ground a jump goes max_jump_cells")
+	flat.motion().max_jump_cells = 4
+	_eq(flat.motion().plan_jump(E), Vector3i(4, 0, 5), "and follows max_jump_cells when it changes")
+	flat.footprint = Vector3i(2, 1, 2)
+	flat.motion().jump_to(Vector3i(4, 0, 5), 4.0)
+	_eq(ctx.occupancy.cells_of(flat.actor_id).size(), 4, "a jump claims the whole footprint at the landing")
+
+
 	# A region under something pushed moves with it - from the next physics frame, when
 	# the server sees the area's new transform.
 	ledge_b["area"].position.x += 16.0

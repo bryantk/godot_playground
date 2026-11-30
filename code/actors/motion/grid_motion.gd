@@ -353,11 +353,10 @@ func is_jumping() -> bool:
 
 
 ## Where a jump in [param dir] from the actor's cell would land, or null if it is
-## refused. Mock height ([HeightRegion]): the landing is the nearest cell within
-## [member max_jump_cells] at the jumper's own height whose paint has any open side and
-## which is free in occupancy; anything at that height or lower is passed over, gaps and
-## fences included, and a higher cell on the way refuses the jump outright. Footprint 1x1
-## only - a bigger actor's jump would need every cell of it checked.
+## refused. Mock height ([HeightRegion]): the landing is the [b]farthest[/b] cell within
+## [member max_jump_cells] where the whole footprint is at the jumper's own height, on
+## paint with any open side, and free in occupancy. Anything at that height or lower is
+## passed over, gaps and fences included; a higher cell ends the reach there.
 func plan_jump(dir: Vector3i) -> Variant:
 	var ctx := context()
 	if _actor == null or ctx == null or dir == Vector3i.ZERO:
@@ -368,15 +367,24 @@ func plan_jump(dir: Vector3i) -> Variant:
 		return null
 	var from := _actor.cell()
 	var h := HeightRegion.height_at(ctx, from)
+	var best: Variant = null
 	for k in range(1, max_jump_cells + 1):
-		var cell := from + dir * k
-		var ch := HeightRegion.height_at(ctx, cell)
-		if ch > h:
-			return null
-		if ch == h and Passability.directions(ctx, cell) != 0 \
-				and ctx.occupancy.is_free_for(cell, _actor.actor_id):
-			return cell
-	return null
+		var anchor := from + dir * k
+		var cells := _actor.footprint_cells_at(anchor)
+		var lands := true
+		var wall := false
+		for cell in cells:
+			var ch := HeightRegion.height_at(ctx, cell)
+			if ch > h:
+				wall = true
+				break
+			if ch < h or Passability.directions(ctx, cell) == 0:
+				lands = false
+		if wall:
+			break
+		if lands and ctx.occupancy.is_free_for_cells(cells, _actor.actor_id):
+			best = anchor
+	return best
 
 
 ## A* from the actor's cell toward [param target] over [method plan_step], four
@@ -492,7 +500,7 @@ func move_to(cell: Vector3i, opts: Dictionary = {}) -> String:
 		if ctx != null:
 			# place(), not commit_step(): a teleport is a statement, so it lands on an
 			# occupied cell rather than silently failing to move (open-questions 34).
-			ctx.occupancy.place(_actor.actor_id, cell)
+			ctx.occupancy.place_many(_actor.actor_id, _actor.footprint_cells_at(cell))
 			adapter().set_world_position(ctx.cell_centre(cell))
 			_cancel_visual()
 		return ""
@@ -613,7 +621,7 @@ func jump_to(cell: Vector3i, height: float) -> String:
 
 	var from_cell := _actor.cell()
 	var from_world := adapter().world_position()
-	ctx.occupancy.place(_actor.actor_id, cell)
+	ctx.occupancy.place_many(_actor.actor_id, _actor.footprint_cells_at(cell))
 	var to_world := ctx.cell_centre(cell)
 	adapter().set_world_position(to_world)
 	var dir := Space.flatten(to_world - from_world)
