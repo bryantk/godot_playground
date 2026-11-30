@@ -446,9 +446,30 @@ func to_save() -> Dictionary:
 		out["suspended_route"] = suspended_route
 	if not move_route.is_empty():
 		out["move_route"] = move_route
+
+	# Runtime overrides event commands set (set_through, set_visible, ...). Always
+	# written: the authored value is not necessarily the default, so "absent" can't mean
+	# "unchanged".
+	out["facing_locked"] = facing_locked
+	out["through_actors"] = through_actors
+	out["through_terrain"] = through_terrain
+	out["show_shadow_override"] = show_shadow_override
+	var m := motion()
+	if m != null:
+		out["speed"] = m.speed
 	var v := view()
-	if v != null and v.color != Color.WHITE:
-		out["color"] = v.color.to_html()
+	if v != null:
+		if v.color != Color.WHITE:
+			out["color"] = v.color.to_html()
+		out["visible"] = v.visible
+		out["y_level"] = v.y_level
+		out["step_in_place"] = v.step_in_place
+		out["lock_animation"] = v.lock_animation
+		out["animation_speed"] = v.animation_speed_scale
+		var vis := v.visual()
+		var tex: Variant = vis.get("texture") if vis != null else null
+		if tex is Texture2D and (tex as Texture2D).resource_path != "":
+			out["sheet"] = (tex as Texture2D).resource_path
 	return out
 
 
@@ -463,10 +484,35 @@ func from_save(state: Dictionary) -> void:
 	# Absent means white - a save taken while tinted and loaded after the tint was
 	# cleared (or vice versa) must land on what the save says, not on what the map
 	# happened to start as.
+	# Each override only when present, so an older save leaves the authored value alone.
+	facing_locked = bool(state.get("facing_locked", facing_locked))
+	through_terrain = bool(state.get("through_terrain", through_terrain))
+	show_shadow_override = bool(state.get("show_shadow_override", show_shadow_override))
+	if state.has("through_actors"):
+		through_actors = bool(state["through_actors"])
+		if _ctx != null:
+			_ctx.occupancy.set_phasing(actor_id, through_actors)
+	var m := motion()
+	if m != null and state.has("speed"):
+		m.speed = float(state["speed"])
+
 	var v := view()
 	if v != null:
 		var saved_color := str(state.get("color", ""))
 		v.set_color(Color.html(saved_color) if Color.html_is_valid(saved_color) else Color.WHITE)
+		# Sheet before visible: apply_art sets visibility itself.
+		if state.has("sheet"):
+			v.apply_art({"sheet": str(state["sheet"])})
+		if state.has("visible"):
+			v.set_visible(bool(state["visible"]))
+		if state.has("y_level"):
+			v.set_y_level(int(state["y_level"]))
+		if state.has("step_in_place"):
+			v.set_step_in_place(bool(state["step_in_place"]))
+		if state.has("lock_animation"):
+			v.set_lock_animation(bool(state["lock_animation"]))
+		if state.has("animation_speed"):
+			v.set_animation_speed_scale(float(state["animation_speed"]))
 
 	var adapt := adapter()
 	if adapt == null:

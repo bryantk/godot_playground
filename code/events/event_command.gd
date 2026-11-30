@@ -589,6 +589,12 @@ const COMMANDS: Dictionary = {
 		"resume": RESUME_RESTART,
 		"blurb": "Leave for another map, placing the player at a named marker.",
 	},
+	"set_area_enabled": {
+		"args": {"zone": T_STRING, "enabled": T_BOOL},
+		"flows": ["next"], "blocking": false, "space": SPACE_ANY,
+		"resume": RESUME_RESTART,
+		"blurb": "Enable or disable an AreaZone's collision shapes by node name.",
+	},
 	"fade": {
 		"args": {"to": T_FLOAT + "?", "seconds": T_SECONDS + "?", "texture": T_STRING + "?"},
 		"flows": ["next"], "blocking": true, "space": SPACE_ANY,

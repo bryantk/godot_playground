@@ -71,6 +71,8 @@ func save() -> bool:
 		"actors": actors,
 		"party": Party.to_save(),
 		"followers": FollowerChain.to_save(),
+		"camera": ctx.camera_rig().to_save() if ctx != null and ctx.camera_rig() != null else {},
+		"halts": ModeStack.halts,
 	}
 
 	var f := FileAccess.open(SLOT_PATH, FileAccess.WRITE)
@@ -126,5 +128,19 @@ func load() -> bool:
 		if saved is Dictionary:
 			a.from_save(saved as Dictionary)
 
+	var zones := GameState.zones_on(ctx.map_id)
+	for path: String in zones:
+		var zone := ctx.get_parent().get_node_or_null(path) as AreaZone
+		if zone != null:
+			zone.set_enabled(zones[path])
+
+	var rig := ctx.camera_rig()
+	if rig != null:
+		rig.from_save(data.get("camera", {}))
+
 	EventScheduler.from_save(data.get("scheduler", {}), ctx)
+	# After the scheduler, which pushes CUTSCENE for its own exclusive runner.
+	for i in int(data.get("halts", 0)):
+		ModeStack.halts += 1
+		ModeStack.push(ModeStack.Mode.CUTSCENE)
 	return true

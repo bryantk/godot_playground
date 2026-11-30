@@ -126,11 +126,11 @@ func _exit_tree() -> void:
 	if Engine.is_editor_hint():
 		return
 
-	# `erase_event`'s removal (GameState.set_erased, actor_execs.gd) is durable enough
-	# to survive a save/load of this same map, but not the rest of the file: leaving
-	# the map is what makes a return visit - or a scene reload after this session ends -
-	# find every placement exactly as authored again.
-	GameState.clear_erased(map_id)
+	# `erase_event`'s removals and `set_area_enabled`'s switches are durable enough to
+	# survive a save/load of this same map, but not the rest of the file: leaving the
+	# map is what makes a return visit - or a scene reload after this session ends -
+	# find every placement and zone exactly as authored again.
+	GameState.clear_map_state(map_id)
 
 ## actor_id -> Actor
 var _actors: Dictionary[StringName, Actor] = {}

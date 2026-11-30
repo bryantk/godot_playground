@@ -223,32 +223,9 @@ class CameraBoundsCmd extends EventCommandExec:
 		var rig := camera_rig()
 		if rig == null:
 			return
-
 		var bounds_name := StringName(str(args.get("bounds", "")))
-		if bounds_name == &"":
-			rig.set_bounds(Rect2())
-			return
-
-		var map_ctx := rig.context()
-		var map_root := map_ctx.get_parent() if map_ctx != null else null
-		var found := _find_bounds(map_root, bounds_name) if map_root != null else null
-		if found == null:
+		if not rig.set_bounds_named(bounds_name):
 			push_warning("camera_bounds: no CameraBounds named \"%s\" under this map." % bounds_name)
-			return
-		rig.set_bounds(found.global_rect())
-
-	## The [CameraBounds] anywhere under [param root] named [param bounds_name], or null -
-	## recursive rather than one fixed path, the same "search, don't assume a path"
-	## reasoning [method map_execs.ChangeMapMarker._find_marker] already follows for
-	## [MapMarker2D]/[MapMarker3D].
-	static func _find_bounds(root: Node, bounds_name: StringName) -> CameraBounds:
-		if root is CameraBounds and (root as CameraBounds).bounds_name == bounds_name:
-			return root as CameraBounds
-		for child in root.get_children():
-			var found := _find_bounds(child, bounds_name)
-			if found != null:
-				return found
-		return null
 
 
 static func table() -> Dictionary:

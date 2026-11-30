@@ -45,6 +45,10 @@ const RULES: Dictionary = {
 
 var _stack: Array[Mode] = [Mode.FIELD]
 
+## CUTSCENE pushes made by [code]halt_control[/code] and not yet returned - the one part
+## of the stack no runner owns, so [SaveGame] saves it and pushes it back on load.
+var halts := 0
+
 
 func current() -> Mode:
 	return _stack[-1]
@@ -77,6 +81,7 @@ func pop() -> void:
 ## Drop everything above FIELD - for a map change or a hard reset, where unwinding
 ## mode by mode would run teardown that no longer has a map to run against.
 func reset() -> void:
+	halts = 0
 	if _stack.size() <= 1:
 		return
 	_stack = [Mode.FIELD] as Array[Mode]

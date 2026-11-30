@@ -32,6 +32,10 @@ var _self_flags: Dictionary[String, bool] = {}
 ## kept for the rest of the file - a return visit finds every placement as authored.
 var _erased: Dictionary[String, bool] = {}
 
+## "map_id:zone path" -> enabled, for every [AreaZone] [code]set_area_enabled[/code]
+## has switched. The path is relative to the map root. Same lifecycle as [member _erased].
+var _zones: Dictionary[String, bool] = {}
+
 
 # -- Flags --------------------------------------------------------------------
 
@@ -118,14 +122,31 @@ func set_erased(map_id: StringName, actor_id: StringName) -> void:
 	_erased[erased_key(map_id, actor_id)] = true
 
 
-## Forgets every actor erased on [param map_id] - called once when that map is left
-## ([method MapContext._exit_tree]), so a later visit (or a scene reload once this
-## session ends) is not filtered against a removal that no longer means anything.
-func clear_erased(map_id: StringName) -> void:
+# -- Switched zones -------------------------------------------------------------
+
+func set_zone_enabled(map_id: StringName, zone_path: String, on: bool) -> void:
+	_zones["%s:%s" % [map_id, zone_path]] = on
+
+
+## Zone path -> enabled, for every zone switched on [param map_id].
+func zones_on(map_id: StringName) -> Dictionary:
 	var prefix := "%s:" % map_id
-	for key: String in _erased.keys():
+	var out := {}
+	for key: String in _zones:
 		if key.begins_with(prefix):
-			_erased.erase(key)
+			out[key.substr(prefix.length())] = _zones[key]
+	return out
+
+
+## Forgets every actor erased and zone switched on [param map_id] - called once when
+## that map is left ([method MapContext._exit_tree]), so a later visit (or a scene reload
+## once this session ends) finds the map as authored again.
+func clear_map_state(map_id: StringName) -> void:
+	var prefix := "%s:" % map_id
+	for table: Dictionary in [_erased, _zones]:
+		for key: String in table.keys():
+			if key.begins_with(prefix):
+				table.erase(key)
 
 
 # -- Save ---------------------------------------------------------------------
@@ -139,6 +160,7 @@ func to_save() -> Dictionary:
 		"vars": _vars.duplicate(),
 		"self_flags": _self_flags.keys(),
 		"erased": _erased.keys(),
+		"zones": _zones.duplicate(),
 	}
 
 
@@ -147,6 +169,7 @@ func from_save(data: Dictionary) -> void:
 	_vars.clear()
 	_self_flags.clear()
 	_erased.clear()
+	_zones.clear()
 
 	for key: Variant in data.get("flags", []):
 		_flags[StringName(key)] = true
@@ -156,6 +179,9 @@ func from_save(data: Dictionary) -> void:
 		_self_flags[str(key)] = true
 	for key: Variant in data.get("erased", []):
 		_erased[str(key)] = true
+	var zones: Dictionary = data.get("zones", {})
+	for key: Variant in zones:
+		_zones[str(key)] = bool(zones[key])
 
 
 func clear() -> void:
@@ -163,3 +189,4 @@ func clear() -> void:
 	_vars.clear()
 	_self_flags.clear()
 	_erased.clear()
+	_zones.clear()

@@ -64,6 +64,7 @@ class EvalVar extends EventCommandExec:
 ## end of.
 class HaltControl extends EventCommandExec:
 	func start() -> void:
+		ModeStack.halts += 1
 		ModeStack.push(ModeStack.Mode.CUTSCENE)
 
 
@@ -72,6 +73,7 @@ class HaltControl extends EventCommandExec:
 ## an author reaches for instead of just letting the page's run end.
 class ReturnControl extends EventCommandExec:
 	func start() -> void:
+		ModeStack.halts = maxi(ModeStack.halts - 1, 0)
 		ModeStack.pop()
 
 

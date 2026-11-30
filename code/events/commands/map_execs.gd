@@ -197,8 +197,26 @@ class ChangeMapMarker extends ChangeMapBase:
 		return null
 
 
+## Enables or disables an [AreaZone] by name - the zone node's own name, or the
+## Area2D/Area3D it sits under - searched anywhere under the current map.
+class SetAreaEnabled extends EventCommandExec:
+	func start() -> void:
+		var zone_name := str(args.get("zone", ""))
+		var root: Node = ctx.map.get_parent() if ctx.map != null else null
+		var node: Node = root.find_child(zone_name, true, false) if root != null else null
+		var zone := node as AreaZone if node is AreaZone else AreaZone.of(node)
+		if zone == null:
+			push_warning("EventRunner: set_area_enabled - no AreaZone named \"%s\"." % zone_name)
+			return
+		var on := bool(args.get("enabled", true))
+		zone.set_enabled(on)
+		# Recorded so a save/load of this map puts it back (SaveGame.load).
+		GameState.set_zone_enabled(ctx.map_id, str(root.get_path_to(zone)), on)
+
+
 static func table() -> Dictionary:
 	return {
 		"change_map": ChangeMap,
 		"change_map_marker": ChangeMapMarker,
+		"set_area_enabled": SetAreaEnabled,
 	}

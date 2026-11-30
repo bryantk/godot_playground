@@ -67,6 +67,23 @@ func _test_save_and_load_round_trip() -> void:
 
 	var saved_player_cell := player.cell()
 
+	# A zone switched off by an event command must stay off across the reload.
+	var zone_cmd := EventCommandExec.create("set_area_enabled")
+	zone_cmd.ctx = EventContext.new()
+	zone_cmd.ctx.map = get_tree().get_first_node_in_group(&"map_context")
+	zone_cmd.ctx.map_id = zone_cmd.ctx.map.map_id
+	zone_cmd.args = {"zone": "SlowStrip", "enabled": false}
+	zone_cmd.start()
+
+	# Runtime overrides event commands make - each must survive the reload.
+	player.through_terrain = true
+	player.motion().speed = 2.5
+	player.view().set_y_level(3)
+	player.view().set_animation_speed_scale(0.5)
+	zone_cmd.ctx.map.camera_rig().follow(&"wanderer", 3.0, true)
+	var halts_before := ModeStack.halts
+	EventCommandExec.create("halt_control").start()
+
 	_ok(SaveGame.save(), "save() succeeds")
 
 	# Simulate the app being closed and reopened: clear the in-memory state a restart
@@ -91,6 +108,20 @@ func _test_save_and_load_round_trip() -> void:
 	var new_player_cell_text := str(new_player.cell()) if new_player != null else "no actor"
 	_ok(new_player != null and new_player.cell() == saved_player_cell,
 		"the player is back where it was (%s)" % new_player_cell_text)
+
+	_ok(new_player != null and new_player.through_terrain, "through_terrain survived")
+	_ok(new_player != null and is_equal_approx(new_player.motion().speed, 2.5), "speed survived")
+	_ok(new_player != null and new_player.view().y_level == 3, "y_level survived")
+	_ok(new_player != null and is_equal_approx(new_player.view().animation_speed_scale, 0.5),
+		"animation speed survived")
+	_ok(ctx.camera_rig().target() == &"wanderer", "the camera still follows the wanderer")
+	_ok(ModeStack.halts == halts_before + 1, "the halt_control lock survived")
+
+	await get_tree().process_frame  # set_enabled is deferred
+	var strip := get_tree().current_scene.find_child("SlowStrip", true, false)
+	var strip_shape: Node = strip.get_child(0) if strip != null else null
+	_ok(strip_shape != null and strip_shape.get("disabled") == true,
+		"the zone set_area_enabled switched off is still off after the load")
 
 	var new_wanderer := ctx.actor(&"wanderer") if ctx != null else null
 	_ok(new_wanderer != null, "the wanderer exists on the reloaded map")

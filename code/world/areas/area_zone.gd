@@ -96,6 +96,18 @@ func area() -> Node:
 	return _area
 
 
+## Switches every collision shape under [method area] on or off. Off, the zone is
+## invisible to both the grid commit query and [code]body_entered[/code]. Deferred,
+## because a shape cannot change state while physics is flushing queries.
+func set_enabled(on: bool) -> void:
+	if _area == null:
+		return
+	for c in _area.get_children():
+		if c is CollisionShape2D or c is CollisionShape3D \
+				or c is CollisionPolygon2D or c is CollisionPolygon3D:
+			c.set_deferred("disabled", not on)
+
+
 func occupants() -> Array[Actor]:
 	var out: Array[Actor] = []
 	for a: Actor in _occupants:

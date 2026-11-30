@@ -20,6 +20,9 @@ signal yaw_changed(yaw_radians: float)
 		_target_id = value
 
 var _target_id: StringName = &""
+
+## The [CameraBounds] [method set_bounds_named] last applied, for [method to_save].
+var _bounds_name: StringName = &""
 var _locked: bool = false
 var _keys := 0
 var _ctx: MapContext = null
@@ -114,6 +117,44 @@ func _resolve_follow_if_caught_up(caught_up: bool) -> void:
 
 func target() -> StringName:
 	return _target_id
+
+
+## Constrains to the [CameraBounds] named [param bounds_name] anywhere under this map,
+## or clears the bound for [code]&""[/code]. False if no such bounds exists.
+func set_bounds_named(bounds_name: StringName) -> bool:
+	if bounds_name == &"":
+		_bounds_name = &""
+		set_bounds(Rect2())
+		return true
+	var root := _ctx.get_parent() if _ctx != null else null
+	var found := _find_bounds(root, bounds_name) if root != null else null
+	if found == null:
+		return false
+	_bounds_name = bounds_name
+	set_bounds(found.global_rect())
+	return true
+
+
+static func _find_bounds(root: Node, bounds_name: StringName) -> CameraBounds:
+	if root is CameraBounds and (root as CameraBounds).bounds_name == bounds_name:
+		return root as CameraBounds
+	for child in root.get_children():
+		var found := _find_bounds(child, bounds_name)
+		if found != null:
+			return found
+	return null
+
+
+## What [code]camera_follow[/code]/[code]camera_bounds[/code] changed, for [SaveGame].
+func to_save() -> Dictionary:
+	return {"target": str(_target_id), "speed": follow_speed, "bounds": str(_bounds_name)}
+
+
+func from_save(state: Dictionary) -> void:
+	var who := StringName(str(state.get("target", "")))
+	if who != &"" and _ctx != null and _ctx.actor(who) != null:
+		follow(who, float(state.get("speed", follow_speed)), true)
+	set_bounds_named(StringName(str(state.get("bounds", ""))))
 
 
 ## Where the camera should actually look: the body, plus whatever the view has
