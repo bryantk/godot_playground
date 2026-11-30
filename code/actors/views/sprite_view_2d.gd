@@ -150,7 +150,9 @@ func _on_anim_finished(key: String) -> void:
 
 func _write_offset() -> void:
 	if _visual is Node2D:
-		(_visual as Node2D).position = Space.as_v2(_offset)
+		# Y is mock height, drawn straight up the screen. Zero on every 2D step and
+		# fall; only a jump's arc lifts it.
+		(_visual as Node2D).position = Vector2(_offset.x, _offset.z - _offset.y)
 
 
 func _write_y_level() -> void:

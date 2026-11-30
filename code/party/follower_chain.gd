@@ -307,7 +307,7 @@ func _record_trail() -> void:
 
 	# Farther than one step, diagonals included - an 8-way step (stairs) is still a step.
 	var moved := (cell - _last_leader_cell).abs()
-	if maxi(moved.x, moved.z) > 1:
+	if maxi(moved.x, moved.z) > 1 and not _leader_jumped(moved):
 		# A teleport or a map-internal jump: no footprints to follow. Start a fresh trail
 		# and put everyone on the leader.
 		_clear_trail()
@@ -324,6 +324,13 @@ func _record_trail() -> void:
 	while _trail.size() > limit:
 		_trail.pop_back()
 		_trail_pace.pop_back()
+
+
+## A straight multi-cell move the leader is mid-jump on: kept on the trail like a step,
+## and each follower jumps the same gap when it reaches the take-off cell (see [method _drive]).
+func _leader_jumped(moved: Vector3i) -> bool:
+	var grid := _player.motion() as GridMotion
+	return grid != null and grid.is_jumping() and (moved.x == 0 or moved.z == 0)
 
 
 func _clear_trail() -> void:
@@ -412,6 +419,16 @@ func _drive() -> void:
 				motion.speed = leader_motion.speed * _CATCH_UP_SPEED
 			motion.move_to(slot)
 			continue
+
+		# A gap the leader jumped: jump it too from the take-off cell, once idle.
+		var on := _trail.find(f.cell())
+		if on > at:
+			var gap := (_trail[on - 1] - f.cell()).abs()
+			if maxi(gap.x, gap.z) > 1:
+				motion.set_step_intent(Vector3i.ZERO)
+				if not motion.is_busy():
+					motion.jump_to(_trail[on - 1], motion.jump_arc)
+				continue
 
 		# Queued with the pace the leader took this same step at: started now if idle,
 		# otherwise chained in the frame the current step lands.

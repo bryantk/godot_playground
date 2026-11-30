@@ -130,6 +130,36 @@ func planned_step_in_scope(actor: Actor, from: Vector3i, to: Vector3i) -> bool:
 			return _zone.covers(actor, from) or _zone.covers(actor, to)
 
 
+## Does this component's zone shape cover [param cell]'s centre on [param ctx]'s map? A point
+## query against its own area only, so it needs no actor and works in either space.
+func covers_cell(ctx: MapContext, cell: Vector3i) -> bool:
+	var area := _zone.area() if _zone != null else null
+	if area == null or not area.is_inside_tree():
+		return false
+
+	var point := ctx.cell_centre(cell)
+	var hits: Array[Dictionary] = []
+	if area is Area2D:
+		var params := PhysicsPointQueryParameters2D.new()
+		params.position = Space.as_v2(point)
+		params.collide_with_areas = true
+		params.collide_with_bodies = false
+		params.collision_mask = AreaZone.LAYER
+		hits = (area as Area2D).get_world_2d().direct_space_state.intersect_point(params, 32)
+	else:
+		var params := PhysicsPointQueryParameters3D.new()
+		params.position = point
+		params.collide_with_areas = true
+		params.collide_with_bodies = false
+		params.collision_mask = AreaZone.LAYER
+		hits = (area as Area3D).get_world_3d().direct_space_state.intersect_point(params, 32)
+
+	for hit in hits:
+		if hit.get("collider") == area:
+			return true
+	return false
+
+
 func _dispatch(actor: Actor, handler: Callable) -> void:
 	if applies_to(actor):
 		handler.call(actor)

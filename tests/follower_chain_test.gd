@@ -19,6 +19,7 @@ func _ready() -> void:
 	await _test_spacing()
 	await _test_diagonal()
 	await _test_trail_and_catch_up()
+	await _test_jump()
 
 	print("")
 	print("  %d passed, %d failed" % [_passed, _failed])
@@ -334,6 +335,48 @@ func _test_trail_and_catch_up() -> void:
 	await _frames(2)
 	_ok(not follower.through_terrain and not ctx.occupancy.phases(&"laggard"),
 		"then collides normally again")
+
+	FollowerChain.reset()
+	root.queue_free()
+	await _frames(2)
+
+
+func _test_jump() -> void:
+	_section("FollowerChain -- a gap the leader jumped is jumped, not teleported")
+
+	var root := Node3D.new()
+	add_child(root)
+	var ctx := MapContext.new()
+	ctx.map_id = &"follower_jump_map"
+	ctx.cell_size = Vector3.ONE
+	ctx.default_motion = Actor.MotionMode.GRID
+	root.add_child(ctx)
+	var player := _build_actor(root, &"player", Vector3i(5, 0, 5), ctx)
+	player.add_child(PlayerController.new())
+
+	var member := PartyMember.new()
+	member.id = &"jumper"
+	member.follower_sheet = ImageTexture.create_from_image(Image.create(4, 4, false, Image.FORMAT_RGBA8))
+	var active: Array[PartyMember] = [member]
+	Party.active = active
+	Party.changed.emit()
+	await _frames(4)
+	var follower := ctx.actor(&"jumper")
+	var motion := player.motion() as GridMotion
+
+	motion.step(Vector3i(0, 0, -1))           # (5,5) -> (5,4)
+	await _frames(20)
+	motion.jump_to(Vector3i(5, 0, 2), 0.5)    # (5,4) -> (5,2), over (5,3)
+	while motion.is_busy():
+		await _frames(1)
+	await _frames(20)
+	_eq(follower.cell(), Vector3i(5, 0, 4), "the follower waits on the take-off cell, not snapped to the leader")
+
+	motion.step(Vector3i(0, 0, -1))           # (5,2) -> (5,1)
+	await _frames(2)
+	_ok((follower.motion() as GridMotion).is_jumping(), "it jumps the gap itself")
+	await _frames(60)
+	_eq(follower.cell(), Vector3i(5, 0, 2), "and lands on the leader's landing cell")
 
 	FollowerChain.reset()
 	root.queue_free()

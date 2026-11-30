@@ -328,6 +328,12 @@ func _drive_grid(grid: GridMotion) -> void:
 		grid.set_step_intent(step)
 		return
 
+	# Jump before the step, and only while idle: a jump commits a whole cell move of
+	# its own, and the step this frame would otherwise be taken from the cell it left.
+	if intent.jump:
+		grid.jump()
+		return
+
 	grid.set_step_intent(Vector3i.ZERO)
 
 	# Turning changes no cell, so it opens no round - and it happens only when the

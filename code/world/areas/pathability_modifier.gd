@@ -50,36 +50,6 @@ func mask() -> int:
 	return m
 
 
-## Does this region's shape cover [param cell]'s centre on [param ctx]'s map? A point
-## query against its own area only, so it needs no actor and works in either space.
-func covers_cell(ctx: MapContext, cell: Vector3i) -> bool:
-	var area := _zone.area() if _zone != null else null
-	if area == null or not area.is_inside_tree():
-		return false
-
-	var point := ctx.cell_centre(cell)
-	var hits: Array[Dictionary] = []
-	if area is Area2D:
-		var params := PhysicsPointQueryParameters2D.new()
-		params.position = Space.as_v2(point)
-		params.collide_with_areas = true
-		params.collide_with_bodies = false
-		params.collision_mask = AreaZone.LAYER
-		hits = (area as Area2D).get_world_2d().direct_space_state.intersect_point(params, 32)
-	else:
-		var params := PhysicsPointQueryParameters3D.new()
-		params.position = point
-		params.collide_with_areas = true
-		params.collide_with_bodies = false
-		params.collision_mask = AreaZone.LAYER
-		hits = (area as Area3D).get_world_3d().direct_space_state.intersect_point(params, 32)
-
-	for hit in hits:
-		if hit.get("collider") == area:
-			return true
-	return false
-
-
 ## The combined mask of every active region covering [param cell], or -1 when none does
 ## and the painted tile should answer. Free on a map with no regions: an empty group is
 ## checked before any physics query.

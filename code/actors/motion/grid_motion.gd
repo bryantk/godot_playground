@@ -62,6 +62,14 @@ class_name GridMotion extends MotionController
 ## physics and dies with [method cancel].
 @export_range(0.0, 2.0, 0.05, "or_greater") var fall_delay: float = 0.0
 
+## The farthest a player's jump ([method jump] off a ladder-free cell) may reach, in
+## cells. 2 clears a one-cell gap. See [method plan_jump].
+@export_range(1, 8, 1, "or_greater") var max_jump_cells: int = 2
+
+## How high a player's jump arcs the sprite, in world units - pixels on a 2D map, whose
+## [member MapContext.cell_size] has no Y. Characterisation only, like [member fall_delay].
+@export var jump_arc: float = 8.0
+
 var _moving: bool = false
 var _step_key: String = ""
 var _queue: Array[Vector3i] = []
@@ -119,6 +127,9 @@ var _jump_back: Vector3 = Vector3.ZERO
 var _jump_height: float = 0.0
 var _jump_left: float = 0.0
 var _jump_key: String = ""
+## Cells the jump in flight crosses - [member speed] is cells per second, so the arc is
+## paced against this, not against [member _jump_back]'s world units.
+var _jump_cells: float = 1.0
 
 ## Cells still to fall, paid out one step at a time from [method _settle]
 ## (open-questions 37). The depth was measured before the step that started the fall
@@ -336,6 +347,38 @@ func plan_step(from: Vector3i, dir: Vector3i) -> Variant:
 	return to
 
 
+## Is a [method jump_to] arc in flight?
+func is_jumping() -> bool:
+	return _jumping
+
+
+## Where a jump in [param dir] from the actor's cell would land, or null if it is
+## refused. Mock height ([HeightRegion]): the landing is the nearest cell within
+## [member max_jump_cells] at the jumper's own height whose paint has any open side and
+## which is free in occupancy; anything at that height or lower is passed over, gaps and
+## fences included, and a higher cell on the way refuses the jump outright. Footprint 1x1
+## only - a bigger actor's jump would need every cell of it checked.
+func plan_jump(dir: Vector3i) -> Variant:
+	var ctx := context()
+	if _actor == null or ctx == null or dir == Vector3i.ZERO:
+		return null
+	# Mock height is 2D only. A 3D map has real height and walls this would hop over.
+	var adapt := adapter()
+	if adapt == null or adapt.supports_height():
+		return null
+	var from := _actor.cell()
+	var h := HeightRegion.height_at(ctx, from)
+	for k in range(1, max_jump_cells + 1):
+		var cell := from + dir * k
+		var ch := HeightRegion.height_at(ctx, cell)
+		if ch > h:
+			return null
+		if ch == h and Passability.directions(ctx, cell) != 0 \
+				and ctx.occupancy.is_free_for(cell, _actor.actor_id):
+			return cell
+	return null
+
+
 ## A* from the actor's cell toward [param target] over [method plan_step], four
 ## directions. Gives up after expanding [param max_nodes] cells, so a walled-off or
 ## far-off target costs a bounded amount rather than flooding the map.
@@ -513,8 +556,9 @@ func cancel() -> void:
 		EventBus.command_finished.emit(fkey)
 
 
-## Dead in a grid game, with one exception: [b]on a ladder, jump is the release[/b]
-## (open-questions 38). The actor lets go and falls the whole way,
+## The player's jump button. [b]On a ladder it is the release[/b] (open-questions 38);
+## anywhere else it is a mock-height hop the way the actor faces, landing where
+## [method plan_jump] says, or a bump when it says nowhere. On a ladder: The actor lets go and falls the whole way,
 ## [member MapContext.max_fall_cells] notwithstanding - the limit is there so a player
 ## does not walk off a lethal ledge by accident, and letting go of a ladder is the
 ## opposite of an accident. [param _strength] is unused - a grid release has only one
@@ -541,8 +585,14 @@ func jump(_strength: float = -1.0) -> String:
 			return key
 		return ""
 
-	push_warning("GridMotion('%s'): jump needs free motion." % _actor.actor_id if _actor != null else "?")
-	return ""
+	# Otherwise a mock-height jump the way the actor faces - see [method plan_jump].
+	if _actor == null or is_busy():
+		return ""
+	var landing: Variant = plan_jump(_actor.facing())
+	if landing == null:
+		_actor.report_blocked(_actor.cell() + _actor.facing())
+		return ""
+	return jump_to(landing, jump_arc)
 
 
 ## Jumps in a straight line to [param cell], however many cells away, landing exactly on
@@ -561,6 +611,7 @@ func jump_to(cell: Vector3i, height: float) -> String:
 	if ctx == null or cell == _actor.cell():
 		return ""
 
+	var from_cell := _actor.cell()
 	var from_world := adapter().world_position()
 	ctx.occupancy.place(_actor.actor_id, cell)
 	var to_world := ctx.cell_centre(cell)
@@ -571,10 +622,18 @@ func jump_to(cell: Vector3i, height: float) -> String:
 
 	_jump_back = from_world - to_world
 	_jump_height = maxf(0.0, height)
+	_jump_cells = Vector3(cell - from_cell).length()
 	_jump_left = 1.0
 	_jump_key = _next_key("jump")
 	_jumping = true
 	set_process(true)
+
+	# Published at commit like a step, so the jumper's own event re-registers at the
+	# landing cell and touch triggers there fire.
+	EventBus.actor_stepped.emit(_actor.actor_id, from_cell, cell)
+	if _actor.is_player():
+		EventBus.player_stepped.emit(from_cell, cell)
+	_actor.step_committed.emit(from_cell, cell)
 	return _jump_key
 
 
@@ -964,7 +1023,7 @@ func _process(delta: float) -> void:
 
 ## Advances a jump in flight - see [method jump_to]. Paced by [member speed] the same
 ## way an ordinary step is (flattened, depth-compensated), but against the jump's own
-## straight-line distance instead of one cell, since a jump may cross several.
+## straight-line distance in cells instead of one cell, since a jump may cross several.
 func _process_jump(delta: float) -> void:
 	var flat := Space.flatten(_jump_back)
 	var rate := maxf(0.0, speed) * speed_scale(flat)
@@ -973,7 +1032,7 @@ func _process_jump(delta: float) -> void:
 	if rate <= 0.0:
 		return
 
-	var total := maxf(0.0001, _jump_back.length())
+	var total := maxf(0.0001, _jump_cells)
 	_jump_left -= (rate * delta) / total
 	var view := _actor.view() if _actor != null else null
 

@@ -29,6 +29,7 @@ func _ready() -> void:
 	await _test_input_modifier()
 	await _test_footprint()
 	await _test_pathability_modifier()
+	await _test_height_jump()
 
 	print("")
 	print("  %d passed, %d failed" % [_passed, _failed])
@@ -392,6 +393,80 @@ func _test_pathability_modifier() -> void:
 	_ok(await _step(walker, Vector3i(1, 0, 0)), "a walker steps onto the region by its open west side")
 	_ok(not await _step(walker, Vector3i(1, 0, 0)), "and cannot leave by its closed east side")
 	_eq(walker.cell(), wall, "it stays on the region")
+
+	root.queue_free()
+	await get_tree().process_frame
+
+
+# -- Mock height --------------------------------------------------------------
+
+func _height_zone(root: Node2D, id: StringName, cells: Rect2i, height: int) -> Dictionary:
+	var built := _build_zone(root, id, cells)
+	built["modifier"].queue_free()
+	var region := HeightRegion.new()
+	region.name = "Height"
+	region.height = height
+	built["zone"].add_child(region)
+	built["region"] = region
+	return built
+
+
+func _test_height_jump() -> void:
+	_section("HeightRegion -- mock height and grid jumps")
+	const E := Vector3i(1, 0, 0)
+	const W := Vector3i(-1, 0, 0)
+
+	var map := _build_map()
+	var root: Node2D = map["root"]
+	var ctx: MapContext = map["ctx"]
+	var walker: Actor = map["actor"]          # at (0,0)
+	add_child(root)
+	_height_zone(root, &"ledge_a", Rect2i(0, 0, 1, 1), 1)
+	var ledge_b := _height_zone(root, &"ledge_b", Rect2i(2, 0, 1, 1), 1)
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+
+	_eq(HeightRegion.height_at(ctx, Vector3i(0, 0, 0)), 1, "a region gives its cells its height")
+	_eq(HeightRegion.height_at(ctx, Vector3i(1, 0, 0)), 0, "an uncovered cell is height 0")
+	_eq(walker.motion().plan_jump(E), Vector3i(2, 0, 0), "a jump clears a lower gap to the same height")
+	_eq(walker.motion().plan_jump(W), null, "no same-height cell in range: refused")
+
+	var stepped: Array = []
+	var on_stepped := func (id: StringName, from: Vector3i, to: Vector3i) -> void:
+		if id == walker.actor_id:
+			stepped.append([from, to])
+	EventBus.actor_stepped.connect(on_stepped)
+	walker.set_facing(E)
+	_ok(walker.motion().jump() != "", "jump() takes the planned jump the way the actor faces")
+	EventBus.actor_stepped.disconnect(on_stepped)
+	_eq(walker.cell(), Vector3i(2, 0, 0), "the body commits to the landing at once")
+	_eq(stepped, [[Vector3i(0, 0, 0), Vector3i(2, 0, 0)]], "and actor_stepped is published for it")
+	var frames := 0
+	while walker.motion().is_busy() and frames < 600:
+		frames += 1
+		await get_tree().process_frame
+	_ok(not walker.motion().is_busy(), "the arc lands")
+
+	var wall := _height_zone(root, &"wall", Rect2i(1, 0, 1, 1), 2)
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	_eq(walker.motion().plan_jump(W), null, "a higher cell on the way refuses the jump")
+	wall["area"].queue_free()
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	_eq(walker.motion().plan_jump(W), Vector3i(0, 0, 0), "with it gone the jump back is open")
+
+	var npc: Actor = map["npc"]
+	ctx.occupancy.place(npc.actor_id, Vector3i(0, 0, 0))
+	_eq(walker.motion().plan_jump(W), null, "an occupied landing refuses the jump")
+	ctx.occupancy.place(npc.actor_id, Vector3i(2, 0, 1))
+
+	# A region under something pushed moves with it - from the next physics frame, when
+	# the server sees the area's new transform.
+	ledge_b["area"].position.x += 16.0
+	await get_tree().physics_frame
+	_eq(HeightRegion.height_at(ctx, Vector3i(3, 0, 0)), 1, "a moved region answers at its new cell")
+	_eq(HeightRegion.height_at(ctx, Vector3i(2, 0, 0)), 0, "and no longer at its old one")
 
 	root.queue_free()
 	await get_tree().process_frame
