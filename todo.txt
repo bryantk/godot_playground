@@ -27,6 +27,14 @@ debug3d
 	button to recalculate/match target size
 
 #TODO:
+Shadow (ActorShadow2D) ground finding needs work
+	marches down the screen to the first pathable tile - crude
+	painted-open lower ground under a jump never drops the shadow
+	drop snaps a whole tile at a time
+	needs associated event commands (show/hide, size, opacity...)
+	offset - per-event/page setting, not only foot_offset on the node
+	decide: shadow on all events (prefab) or none (opt-in per placement)
+
 Ladder climbing
 	climbing up - move up to cell above top ladder, then forward to ground mount
 	climbing down - forward to cell above ladder, then down next step
