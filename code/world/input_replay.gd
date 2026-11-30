@@ -1,58 +1,54 @@
 extends Node
 
-## Records "consumed" player input frame by frame, saves/loads it as a rotating log, and
-## replays it back deterministically. Autoloaded as [code]InputReplay[/code].
+## Records the player's raw input as a sparse list of changes, saves/loads it as a
+## rotating log, and replays it. Autoloaded as [code]InputReplay[/code].
 ##
-## [code]todo.txt[/code]'s own item: "capture 'consumed' input and log it - rotate log
-## files 1,2,3 for now. should be able to replay input files deterministically." Dev-tool
-## scope, matching [DebugFlags]/[DebugPassabilityView] - no UI here, just the mechanism;
-## something wires [method start_recording]/[method save]/[method start_replay] to a
-## debug key or console.
+## [b]What is recorded.[/b] [PlayerController._think] gathers every raw read it makes
+## (stick, held buttons, just-pressed edges) into one array and passes it through
+## [method filter] each frame. Recording stores [code][frame, array][/code] only when the
+## array differs from the previous frame's - a held direction is one entry, not one per
+## frame. Replay hands back the recorded array instead of the live one, so
+## [method PlayerController._think] and everything downstream (mode lock, camera yaw,
+## input modifiers, motion) runs exactly as it did live.
 ##
-## [b]What "deterministic" actually covers.[/b] [InputIntent] (code/world/input_intent.gd)
-## is already exactly "the consumed input" for one frame - captured verbatim, every
-## frame, not a sparse diff of changes, since replay needs the same frame count as much
-## as the same values. The one thing recording the intent alone would miss: [GridMotion]
-## reads a real, live per-frame delta directly from Godot, not from whatever
-## [PlayerController] happens to be doing - so replay does not just re-feed [param intent]
-## fields, it takes over [PlayerController]'s and its actor's [GridMotion]'s own automatic
-## processing (both already toggle [method Node.set_process] themselves) and drives both
-## by hand, once per recorded frame, with the recorded delta rather than the replaying
-## machine's real one. [FreeMotion] needs no such handling - its [method
-## Node._physics_process] already runs on Godot's fixed physics tick regardless of render
-## rate. The RNG seed in use at recording start is captured and re-seeded at replay
-## start, closing the other real non-determinism source in this codebase (a handful of
-## unseeded [method @GlobalScope.randi] calls - event_command.gd, battle_state.gd,
-## route_execs.gd). Godot's own physics solver ([FreeMotion]'s [method
-## CharacterBody3D.move_and_slide]) is not covered - not something this project controls
-## closely enough to guarantee bit-exact.
+## [b]Start state.[/b] The player's [method Actor.to_save] and the RNG seed are captured
+## at record start and restored at replay start, so playback begins where recording did.
+## Only the player is restored - NPCs, followers and running events are not.
+##
+## [b]Timing.[/b] Changes are keyed by frame, and the game runs on its live delta, so
+## record and replay match when both run at the same frame rate. For bit-exact replays
+## run with [code]--fixed-fps 60[/code].
 
 const SLOT_COUNT := 3
 const SLOT_PATH_FORMAT := "user://input_replay_%d.json"
 const META_PATH := "user://input_replay_meta.json"
 
 var _recording := false
-var _frames: Array = []
-var _seed: int = 0
-
 var _replaying := false
-var _cursor := 0
 
-## The pair replay drives, wired by [method bind] before [method start_replay].
-## [member _motion] is null for a [FreeMotion] actor (or none at all) - [method
-## step_replay] simply skips the manual-processing half then, since nothing there
-## needs it.
-var _player: PlayerController = null
-var _motion: GridMotion = null
+## [code][frame, input array][/code], one per change.
+var _events: Array = []
+## Frames in the log - the recording runs past its last change, so this is kept apart.
+var _total := 0
+var _seed := 0
+## The player's [method Actor.to_save] at record start.
+var _start: Dictionary = {}
+
+## Frames seen since record/replay start.
+var _frame := 0
+## Next [member _events] index to apply during replay.
+var _cursor := 0
+## The last input recorded, or the one being replayed.
+var _current: Array = []
 
 
 # -- Recording --------------------------------------------------------------------
 
-## Starts a fresh recording - clears any previous in-memory log and pins down a real
-## seed for [method @GlobalScope.randi]/[method @GlobalScope.randf] going forward, so
-## replay can put the RNG back where recording found it.
-func start_recording() -> void:
-	_frames.clear()
+func start_recording(player: PlayerController) -> void:
+	_events.clear()
+	_current = []
+	_frame = 0
+	_start = player.actor().to_save()
 	_seed = randi()
 	seed(_seed)
 	_recording = true
@@ -64,24 +60,28 @@ func is_recording() -> bool:
 
 func stop_recording() -> void:
 	_recording = false
+	_total = _frame
 
 
-## Called once per frame from [method PlayerController._process], right after [method
-## PlayerController._think] fills [param intent] - the exact input consumed this frame,
-## paired with the [param delta] it was consumed against. A flat array, not a dict -
-## matching this project's own preference for terse array encoding (an event graph
-## node's own cell args) over a verbose per-field object repeated every frame.
-func capture_frame(delta: float, intent: InputIntent) -> void:
-	if not _recording:
-		return
-	_frames.append([
-		delta,
-		intent.move.x, intent.move.y, intent.move.z,
-		intent.jump, intent.run, intent.interact,
-		intent.step.x, intent.step.y, intent.step.z,
-		intent.turn.x, intent.turn.y, intent.turn.z,
-		intent.wait, intent.step_locked(),
-	])
+## Called by [method PlayerController._think] once per frame with the live raw input;
+## returns the input to actually use - the live one, or the recorded one during replay.
+func filter(live: Array) -> Array:
+	if _replaying:
+		while _cursor < _events.size() and int(_events[_cursor][0]) <= _frame:
+			_current = _events[_cursor][1]
+			_cursor += 1
+		_frame += 1
+		var out := _current
+		if _frame >= _total:
+			_replaying = false
+		return out
+
+	if _recording:
+		if live != _current:
+			_events.append([_frame, live])
+			_current = live
+		_frame += 1
+	return live
 
 
 # -- Saving, with rotation ---------------------------------------------------------
@@ -113,7 +113,9 @@ func save() -> int:
 	if f == null:
 		push_error("InputReplay: could not open '%s' for writing." % path)
 		return -1
-	f.store_string(JSON.stringify({"seed": _seed, "frames": _frames}))
+	# full_precision: a stick value that rounds differently on reload replays differently.
+	f.store_string(JSON.stringify(
+		{"seed": _seed, "frames": _total, "start": _start, "events": _events}, "", true, true))
 	f.close()
 	_write_next_slot((slot % SLOT_COUNT) + 1)
 	return slot
@@ -128,44 +130,31 @@ func load_slot(slot: int) -> bool:
 		push_warning("InputReplay: no log at '%s'." % path)
 		return false
 	var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(path))
-	if not (parsed is Dictionary):
+	if not (parsed is Dictionary and (parsed as Dictionary).has("events")):
 		push_warning("InputReplay: '%s' is not a valid log." % path)
 		return false
 	var doc: Dictionary = parsed
 	_seed = int(doc.get("seed", 0))
-	_frames = doc.get("frames", [])
+	_total = int(doc.get("frames", 0))
+	_start = doc.get("start", {})
+	_events = doc.get("events", [])
 	return true
 
 
-## Wires the [PlayerController]/[GridMotion] pair replay drives, and disables their own
-## automatic processing for the duration - real [code]Input.*[/code] reads and Godot's
-## own live frame delta must not also reach them while a recorded frame is being fed in
-## by hand (see [method step_replay]).
-func bind(player: PlayerController) -> void:
-	_player = player
-	_motion = player.motion() as GridMotion
-	player.set_process(false)
-	if _motion != null:
-		_motion.set_process(false)
-
-
-## Hands control back to the real input/processing loop - called automatically once
-## [method step_replay] exhausts the log, or by hand to cut a replay short.
-func unbind() -> void:
-	if _player != null:
-		_player.set_process(true)
-	if _motion != null:
-		_motion.set_process(true)
-	_player = null
-	_motion = null
-
-
-func start_replay(slot: int) -> bool:
-	if not load_slot(slot):
+## Puts [param player] back where the recording started and feeds the log to it from
+## the next frame on. Real input is ignored until the log runs out.
+func start_replay(slot: int, player: PlayerController) -> bool:
+	if _recording or not load_slot(slot):
 		return false
+	var m := player.motion()
+	if m != null:
+		m.cancel()
+	player.actor().from_save(_start)
 	seed(_seed)
-	_replaying = true
+	_frame = 0
 	_cursor = 0
+	_current = []
+	_replaying = _total > 0
 	return true
 
 
@@ -174,60 +163,21 @@ func is_replaying() -> bool:
 
 
 func is_finished() -> bool:
-	return _cursor >= _frames.size()
-
-
-## Feeds one recorded frame to whatever [method bind] wired up, in the same shape
-## [method PlayerController._process] would have used live - [method
-## PlayerController.apply_intent] then [GridMotion._process], both handed the recorded
-## delta rather than whatever delta the caller's own loop happens to be running at. A
-## no-op once nothing is bound or the log is exhausted - check [method is_finished]
-## first, or just call this every frame and let it unbind itself when done.
-func step_replay() -> void:
-	if not _replaying or _player == null or is_finished():
-		return
-
-	var f: Array = _frames[_cursor]
-	_cursor += 1
-
-	var intent := _player.intent
-	var delta: float = f[0]
-	intent.move = Vector3(f[1], f[2], f[3])
-	intent.jump = f[4]
-	intent.run = f[5]
-	intent.interact = f[6]
-	intent.turn = Vector3i(f[10], f[11], f[12])
-	intent.wait = f[13]
-	# lock_step() zeroes step the instant it locks - set after, or the recorded step
-	# below would be clobbered right back to ZERO.
-	intent.lock_step(f[14])
-	intent.step = Vector3i(f[7], f[8], f[9])
-
-	_player.apply_intent(delta)
-	if _motion != null:
-		_motion._process(delta)
-
-	if is_finished():
-		_replaying = false
-		unbind()
+	return not _replaying
 
 
 # -- Status and cancel (for the debug menu) ----------------------------------------
 
-## Frames in the log - recorded so far while recording, total while replaying.
+## Frames in the log - recorded so far while recording, total otherwise.
 func frame_count() -> int:
-	return _frames.size()
+	return _frame if _recording else _total
 
 
 ## Frames of the loaded log already fed back during a replay.
 func replay_cursor() -> int:
-	return _cursor
+	return _frame
 
 
-## Cuts a replay short, handing control back to real input and processing. A no-op when
-## nothing is replaying.
+## Cuts a replay short, handing control back to real input.
 func stop_replay() -> void:
-	if not _replaying:
-		return
 	_replaying = false
-	unbind()

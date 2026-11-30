@@ -8,7 +8,7 @@ class_name InputModifier extends AreaComponent
 ## [b]Pulled, not pushed.[/b] [PlayerController] asks the zones its actor is in for
 ## [method modify] after it has read the keyboard, so the rewrite reaches both the
 ## step it takes now and the standing intent [GridMotion] takes at the next cell
-## boundary, and an [InputReplay] records the rewritten intent like any other.
+## boundary, and an [InputReplay] replay re-runs it from the recorded raw input.
 ##
 ## A grid actor needs [member GridMotion.direction_count] at 8, or the diagonal step is
 ## snapped back to a cardinal. Author the zone's shape along the diagonal band of the

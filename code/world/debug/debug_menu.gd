@@ -43,11 +43,6 @@ func _ready() -> void:
 
 
 func _process(_delta: float) -> void:
-	# Replay is stepped here, every frame whether or not the menu is showing - it is what
-	# wires InputReplay's "call step_replay once per frame" contract to a real loop.
-	if InputReplay.is_replaying():
-		InputReplay.step_replay()
-
 	if visible:
 		_fast_forward_line.text = "[0] Fast Forward: %s" % (
 			"ON" if DebugFlags.force_fast_forward else "OFF")
@@ -101,7 +96,11 @@ func _on_record_pressed() -> void:
 		var slot := InputReplay.save()
 		_replay_note = "saved to slot %d" % slot if slot > 0 else "save failed"
 	else:
-		InputReplay.start_recording()
+		var player := _find_player_controller(get_tree().root)
+		if player == null:
+			_replay_note = "no player to record"
+			return
+		InputReplay.start_recording(player)
 
 
 func _on_replay_pressed(slot: int) -> void:
@@ -109,11 +108,9 @@ func _on_replay_pressed(slot: int) -> void:
 	if player == null:
 		_replay_note = "no player to replay into"
 		return
-	InputReplay.bind(player)
-	if InputReplay.start_replay(slot):
+	if InputReplay.start_replay(slot, player):
 		_replay_note = "replayed slot %d" % slot
 	else:
-		InputReplay.unbind()
 		_replay_note = "slot %d has no log" % slot
 
 

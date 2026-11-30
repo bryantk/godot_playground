@@ -124,16 +124,24 @@ func _process(delta: float) -> void:
 	if _actor == null or _suspended:
 		return
 	_think(delta)
-	if InputReplay.is_recording():
-		InputReplay.capture_frame(delta, intent)
 	_apply(delta)
 
 
-## The public seam [InputReplay] drives replay through: the exact call [method _process]
-## already makes, minus [method _think] - a replayed frame fills [member intent] itself
-## from a recorded log instead of reading real [code]Input.*[/code] state.
-func apply_intent(delta: float) -> void:
-	_apply(delta)
+## Every raw read [method _think] makes, in one array so [InputReplay] can record or
+## substitute it whole: stick x/y, run, jump/action/wait just-pressed, turn_in_place
+## held, noclip CTRL held.
+func _read_input() -> Array:
+	var raw := Input.get_vector("move_left", "move_right", "move_up", "move_down")
+	return [
+		raw.x, raw.y,
+		# Cancel doubles as sprint (held ○ on a pad, the classic JRPG layout).
+		Input.is_action_pressed("run") or Input.is_action_pressed("cancel"),
+		Input.is_action_just_pressed("jump"),
+		Input.is_action_just_pressed("action"),
+		Input.is_action_just_pressed("wait_step"),
+		Input.is_action_pressed("turn_in_place"),
+		OS.is_debug_build() and Input.is_physical_key_pressed(KEY_CTRL),
+	]
 
 
 ## Fills [member intent] with what the player wants this frame.
@@ -151,25 +159,25 @@ func _think(_delta: float) -> void:
 	var locked := not ModeStack.is_field()
 	intent.lock_step(locked)
 
-	_update_noclip()
+	var input := InputReplay.filter(_read_input())
+	_update_noclip(input[7])
 
 	# Everything except movement stays live even while the lock holds, which is why
 	# it is a couple of booleans on a couple of fields rather than a push onto the
 	# input stack.
-	var raw := Input.get_vector("move_left", "move_right", "move_up", "move_down")
+	var raw := Vector2(input[0], input[1])
 	var r := rig()
 
 	intent.move = Vector3.ZERO if locked else profile.resolve(raw, r.yaw() if r != null else 0.0)
-	# Cancel doubles as sprint (held ○ on a pad, the classic JRPG layout).
-	intent.run = Input.is_action_pressed("run") or Input.is_action_pressed("cancel")
-	intent.jump = false if locked else Input.is_action_just_pressed("jump")
-	intent.interact = Input.is_action_just_pressed("action")
-	intent.wait = Input.is_action_just_pressed("wait_step")
+	intent.run = input[2]
+	intent.jump = false if locked else input[3]
+	intent.interact = input[4]
+	intent.wait = input[5]
 
 	intent.step = Vector3i.ZERO
 	intent.turn = Vector3i.ZERO
 	if motion() is GridMotion:
-		_decide_step()
+		_decide_step(input[6])
 
 	if not locked:
 		# Under the zone or beside it, the two layouts AreaComponent accepts.
@@ -185,12 +193,12 @@ func _think(_delta: float) -> void:
 ##
 ## Turning changes no cell, so it opens no round. That is why it is [member
 ## InputIntent.turn] rather than a step the round gate would have to learn to ignore.
-func _decide_step() -> void:
+func _decide_step(turn_held: bool) -> void:
 	var dir := Space.quantise(intent.move, profile.direction_count)
 	if dir == Vector3i.ZERO:
 		return
 
-	if Input.is_action_pressed("turn_in_place"):
+	if turn_held:
 		intent.turn = dir
 	else:
 		intent.step = dir
@@ -214,11 +222,10 @@ func _decide_step() -> void:
 ## switch mid-hold ([method GameEvent._apply_actor_flags]) can reset both fields from
 ## whatever the newly-active page authored, and the very next frame here stomps them
 ## back to noclip-on before anyone notices the flicker.
-func _update_noclip() -> void:
+func _update_noclip(held: bool) -> void:
 	if not OS.is_debug_build():
 		return
 
-	var held := Input.is_physical_key_pressed(KEY_CTRL)
 	if held and not _noclip:
 		_noclip = true
 		_noclip_saved_through_terrain = _actor.through_terrain

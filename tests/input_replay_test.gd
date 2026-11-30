@@ -2,13 +2,10 @@ extends Node
 
 ## Headless assertions over [code]InputReplay[/code] (code/world/input_replay.gd):
 ## record a real [PlayerController] driven by real [code]Input.*[/code] presses over
-## real frames, save it, then replay it back and confirm the actor lands in the exact
-## same place - even though the replay itself runs as a tight synchronous loop with no
-## relation to the recording's own real frame timing, which is the whole point (see
-## that file's own class doc on why [GridMotion] is driven by hand with the recorded
-## delta rather than whatever delta the replay happens to run at).
+## real frames, save it, then replay it into a fresh rig and confirm the actor lands in
+## the exact same place. Fixed fps so record and replay see the same deltas.
 ##
-##     godot --headless --path . res://tests/input_replay_test.tscn
+##     godot --headless --fixed-fps 60 --path . res://tests/input_replay_test.tscn
 
 var _passed := 0
 var _failed := 0
@@ -34,7 +31,7 @@ func _test_record_and_replay_reproduce_the_same_outcome() -> void:
 	var recorded := await _build_rig()
 	var recorded_actor: Actor = recorded["actor"]
 
-	InputReplay.start_recording()
+	InputReplay.start_recording(recorded["player"])
 
 	Input.action_press("move_right")
 	for i in 20:
@@ -46,6 +43,9 @@ func _test_record_and_replay_reproduce_the_same_outcome() -> void:
 	InputReplay.stop_recording()
 	var slot := InputReplay.save()
 	_ok(slot > 0, "the recording saved to a rotating slot")
+	_ok(InputReplay._events.size() <= 4,
+		"only input changes were logged, not every frame (%d events over %d frames)"
+		% [InputReplay._events.size(), InputReplay.frame_count()])
 
 	var recorded_cell := recorded_actor.cell()
 	var recorded_facing := recorded_actor.facing()
@@ -61,15 +61,13 @@ func _test_record_and_replay_reproduce_the_same_outcome() -> void:
 	var replayed_player: PlayerController = replayed["player"]
 	var replayed_actor: Actor = replayed["actor"]
 
-	InputReplay.bind(replayed_player)
-	_ok(InputReplay.start_replay(slot), "the log loaded back for replay")
+	# Started somewhere else on purpose - replay must put it back where recording began.
+	replayed_actor.from_save({"cell": [0, 0, 3], "facing": [0, 0, 1]})
+	_ok(InputReplay.start_replay(slot, replayed_player), "the log loaded back for replay")
 
-	# Synchronous - no awaited frames at all. Real time here has nothing to do with
-	# how many recorded frames get processed or how fast; only the recorded delta
-	# sequence drives the result.
 	var guard := 0
-	while not InputReplay.is_finished() and guard < 10000:
-		InputReplay.step_replay()
+	while not InputReplay.is_finished() and guard < 1000:
+		await get_tree().process_frame
 		guard += 1
 
 	_eq(replayed_actor.cell(), recorded_cell,
