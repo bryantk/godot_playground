@@ -42,6 +42,10 @@ func _ready() -> void:
 			_actor = sibling
 			break
 	get_parent().move_child.call_deferred(self, 0)
+	# After everything that moves the actor this frame. Run earlier, the body has
+	# already snapped to a step's or jump's destination while the shadow still holds
+	# last frame's offset, and it draws one frame there.
+	process_priority = 100
 
 
 func _physics_process(_delta: float) -> void:
