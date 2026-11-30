@@ -8,7 +8,7 @@ visible = false
 script = ExtResource("1_menu")
 
 [node name="Panel" type="PanelContainer" parent="." unique_id=952174219]
-modulate = Color(1, 1, 1, 0.2509804)
+self_modulate = Color(1, 1, 1, 0.44313726)
 
 [node name="Box" type="VBoxContainer" parent="Panel" unique_id=834071219]
 layout_mode = 2
