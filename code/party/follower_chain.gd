@@ -46,6 +46,10 @@ var _excluded: Dictionary[StringName, bool] = {}
 
 ## The leader's last cells, most recent first, not counting the one it stands on now.
 var _trail: Array[Vector3i] = []
+## Parallel to [member _trail]: the leader's pace as it left each of those cells -
+## [code]Vector2(speed, run_scale)[/code] - so a follower takes each step at the speed the
+## leader took that same step, not at whatever the leader is doing now.
+var _trail_pace: Array[Vector2] = []
 var _last_leader_cell := Vector3i.ZERO
 var _has_last := false
 
@@ -279,7 +283,7 @@ func _find_player() -> Actor:
 func _on_map_changed(found: MapContext) -> void:
 	# Followers lived on the old map and went with it.
 	_party_followers.clear()
-	_trail.clear()
+	_clear_trail()
 	_has_last = false
 	_broken.clear()
 	_regrouping.clear()
@@ -306,7 +310,7 @@ func _record_trail() -> void:
 	if maxi(moved.x, moved.z) > 1:
 		# A teleport or a map-internal jump: no footprints to follow. Start a fresh trail
 		# and put everyone on the leader.
-		_trail.clear()
+		_clear_trail()
 		_last_leader_cell = cell
 		for f in followers():
 			_place(f, cell)
@@ -314,10 +318,33 @@ func _record_trail() -> void:
 
 	_holding.clear()
 	_trail.push_front(_last_leader_cell)
+	_trail_pace.push_front(_leader_pace())
 	_last_leader_cell = cell
 	var limit := followers().size() * _spacing() + _TRAIL_SLACK
 	while _trail.size() > limit:
 		_trail.pop_back()
+		_trail_pace.pop_back()
+
+
+func _clear_trail() -> void:
+	_trail.clear()
+	_trail_pace.clear()
+
+
+## The pace of the leader's latest step, as [code]Vector2(speed, run_scale)[/code].
+func _leader_pace() -> Vector2:
+	var motion := _player.motion()
+	if motion == null:
+		return Vector2(0.0, 1.0)
+	var grid := motion as GridMotion
+	return grid.last_step_pace() if grid != null else Vector2(motion.speed, 1.0)
+
+
+## The pace for the step out of [param cell]: what the leader used leaving it, or the
+## leader's current pace for a cell that is not on the trail.
+func _pace_leaving(cell: Vector3i) -> Vector2:
+	var on := _trail.find(cell)
+	return _trail_pace[on] if on >= 0 else _leader_pace()
 
 
 func _place(follower: Actor, cell: Vector3i) -> void:
@@ -364,23 +391,32 @@ func _drive() -> void:
 		if _broken.has(f.actor_id) or _regrouping.has(f.actor_id) or _holding.has(f.actor_id):
 			continue
 		var motion := f.motion() as GridMotion
-		if motion == null or motion.is_busy():
+		if motion == null:
 			continue
+		# f.cell() is already the destination of a step in flight (cells change at commit),
+		# so everything below plans the step after the current one.
 		if f.cell() == slot:
-			_end_catch_up(f)
+			motion.set_step_intent(Vector3i.ZERO)
+			if not motion.is_busy():
+				_end_catch_up(f)
 			continue
-
 		var apart := (slot - f.cell()).abs()
 		if _catching.has(f.actor_id) or (catch_up > 0 and maxi(apart.x, apart.z) > catch_up):
+			# A catch-up route owns the actor until it lands; re-issued if it stopped short.
+			if motion.is_busy():
+				motion.set_step_intent(Vector3i.ZERO)
+				continue
 			_start_catch_up(f)
+			motion.set_run_scale(1.0)
 			if leader_motion != null:
 				motion.speed = leader_motion.speed * _CATCH_UP_SPEED
 			motion.move_to(slot)
 			continue
-		if leader_motion != null:
-			motion.speed = leader_motion.speed
 
-		motion.step(_next_step(f, slot, at, motion))
+		# Queued with the pace the leader took this same step at: started now if idle,
+		# otherwise chained in the frame the current step lands.
+		var pace := _pace_leaving(f.cell())
+		motion.queue_step(_next_step(f, slot, at, motion), pace.x, pace.y)
 
 
 ## The one step [param f] takes toward [param slot] (trail index [param at]).
@@ -549,7 +585,7 @@ func from_save(state: Dictionary) -> void:
 	_holding.clear()
 	for f in followers():
 		_end_catch_up(f)
-	_trail.clear()
+	_clear_trail()
 	_has_last = false
 	_dirty = true
 

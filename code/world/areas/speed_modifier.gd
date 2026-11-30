@@ -42,7 +42,7 @@ enum Match {
 ## to say about that step. Called by [MotionController]; [param dir] is a world direction,
 ## so a grid step and an analog heading ask the same question.
 func scale_for(actor: Actor, dir: Vector3) -> float:
-	if _zone == null or not _zone.has_actor(actor):
+	if _zone == null or not _zone.has_actor(actor) or not is_active():
 		return 1.0
 	if not step_in_scope(actor):
 		return 1.0

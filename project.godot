@@ -48,7 +48,7 @@ naming/node_name_num_separator=2
 
 [editor_plugins]
 
-enabled=PackedStringArray("res://addons/event_editor/plugin.cfg", "res://addons/graph_editor/plugin.cfg", "res://addons/battle_data/plugin.cfg", "res://addons/grid_snap/plugin.cfg")
+enabled=PackedStringArray("res://addons/event_editor/plugin.cfg", "res://addons/graph_editor/plugin.cfg", "res://addons/battle_data/plugin.cfg", "res://addons/grid_snap/plugin.cfg", "res://addons/pathability_inspector/plugin.cfg")
 
 [file_customization]
 

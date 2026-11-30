@@ -28,6 +28,7 @@ func _ready() -> void:
 	await _test_zone_collision_polygon()
 	await _test_input_modifier()
 	await _test_footprint()
+	await _test_pathability_modifier()
 
 	print("")
 	print("  %d passed, %d failed" % [_passed, _failed])
@@ -331,6 +332,66 @@ func _test_footprint() -> void:
 
 	await _step(big, Vector3i(-1, 0, 0))            # anchor 3 -> 2, wholly off
 	_ok(not big.in_area(zone), "and is out once no part is on it")
+
+	root.queue_free()
+	await get_tree().process_frame
+
+
+# -- Pathability -------------------------------------------------------------
+
+func _test_pathability_modifier() -> void:
+	_section("PathabilityModifier -- a region overrides the painted pathing")
+	const N := Passability.NORTH
+	const E := Passability.EAST
+	const S := Passability.SOUTH
+	const W := Passability.WEST
+
+	var map := _build_map()
+	var root: Node2D = map["root"]
+	var ctx: MapContext = map["ctx"]
+	var layer := TileMapLayer.new()
+	layer.name = "Pathing"
+	layer.tile_set = load("res://games/jrpg/jrpg_pathing.tres")
+	root.add_child(layer)
+	ctx.collision_node = ^"../Pathing"
+	# (3,0) painted as a solid wall (mask 0 is atlas (0,0)).
+	layer.set_cell(Vector2i(3, 0), 0, Vector2i(0, 0))
+	add_child(root)
+
+	var bridge := _build_zone(root, &"bridge", Rect2i(Vector2i(3, 0), Vector2i(1, 1)))
+	bridge["modifier"].queue_free()
+	var region := PathabilityModifier.new()
+	region.name = "Pathability"
+	bridge["zone"].add_child(region)
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+
+	var wall := Vector3i(3, 0, 0)
+	_eq(Passability.directions(ctx, wall), Passability.OPEN, "an all-open region opens a painted wall")
+	_eq(Passability.directions(ctx, Vector3i(2, 0, 0)), Passability.OPEN, "a cell beside it is untouched")
+
+	var shape: CollisionShape2D = bridge["area"].get_child(0)
+	shape.disabled = true
+	_eq(Passability.directions(ctx, wall), 0, "shape disabled, the painted wall answers again")
+	_ok(not region.is_active() and not region.applies_to(map["actor"]),
+		"the AreaComponent base reads the disabled shape as inactive for everyone")
+	shape.disabled = false
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+
+	region.north = false
+	region.south = false
+	_eq(Passability.directions(ctx, wall), E | W, "unchecked sides are closed")
+	_ok(Passability.allows_step(ctx, Vector3i(2, 0, 0), wall), "east-west across it is allowed")
+	_ok(not Passability.allows_step(ctx, Vector3i(3, 0, 1), wall), "north into it from below is not")
+
+	region.east = false
+	var walker: Actor = map["actor"]          # at (0,0)
+	await _step(walker, Vector3i(1, 0, 0))    # 0 -> 1
+	await _step(walker, Vector3i(1, 0, 0))    # 1 -> 2
+	_ok(await _step(walker, Vector3i(1, 0, 0)), "a walker steps onto the region by its open west side")
+	_ok(not await _step(walker, Vector3i(1, 0, 0)), "and cannot leave by its closed east side")
+	_eq(walker.cell(), wall, "it stays on the region")
 
 	root.queue_free()
 	await get_tree().process_frame

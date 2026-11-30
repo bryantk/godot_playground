@@ -77,9 +77,24 @@ func _resolve_zone() -> AreaZone:
 	return null
 
 
-## Does this component act on [param actor]?
+## Is this component switched on? Follows the zone's own collider: active while any
+## [CollisionShape2D]/[CollisionPolygon2D] (or 3D) under the area is enabled, so turning
+## the shape off - in the editor or from an event - switches off everything on it.
+func is_active() -> bool:
+	var area := _zone.area() if _zone != null else null
+	if area == null:
+		return false
+	for child in area.get_children():
+		if (child is CollisionShape2D or child is CollisionPolygon2D
+				or child is CollisionShape3D or child is CollisionPolygon3D) \
+				and not child.disabled:
+			return true
+	return false
+
+
+## Does this component act on [param actor]? Never while [method is_active] is false.
 func applies_to(actor: Actor) -> bool:
-	if actor == null:
+	if actor == null or not is_active():
 		return false
 	match affects:
 		Affects.PLAYER:

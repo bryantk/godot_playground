@@ -67,6 +67,12 @@ var _step_key: String = ""
 var _queue: Array[Vector3i] = []
 var _route_key: String = ""
 var _step_intent: Vector3i = Vector3i.ZERO
+## The speed and run scale [member _step_intent] is to be taken at, or x < 0 for "as
+## the actor is" - see [method queue_step].
+var _intent_pace := Vector2(-1.0, -1.0)
+## [code]Vector2(speed, run scale)[/code] of the last step committed - see
+## [method last_step_pace].
+var _last_step_pace := Vector2(0.0, 1.0)
 var _run_scale: float = 1.0
 
 ## The key minted for the step [method step] just committed, if any - kept past the
@@ -151,6 +157,23 @@ func is_busy() -> bool:
 ## one more step, and would replay a stale direction after a cutscene took control.
 func set_step_intent(dir: Vector3i) -> void:
 	_step_intent = dir
+	_intent_pace = Vector2(-1.0, -1.0)
+
+
+## One step at a given pace: [param step_speed] as [member MotionController.speed] and
+## [param run] as the run scale. Taken now if the actor is idle; otherwise held like
+## [method set_step_intent] and committed with its pace in the same frame the current step
+## settles - so a driver replaying someone else's steps (a party follower) chains them
+## without a dropped frame per cell, each at the speed it was first taken. Call again each
+## frame to keep it; [method set_step_intent] or [method cancel] drops it.
+func queue_step(dir: Vector3i, step_speed: float, run: float) -> bool:
+	if not is_busy():
+		speed = step_speed
+		set_run_scale(run)
+		return step(dir)
+	_step_intent = dir
+	_intent_pace = Vector2(step_speed, run)
+	return true
 
 
 ## A run, as a multiplier on this actor's speed. Set per frame by [PlayerController]
@@ -171,6 +194,17 @@ func set_step_intent(dir: Vector3i) -> void:
 ## remaining distance is the state and the elapsed time is not.
 func set_run_scale(scale: float) -> void:
 	_run_scale = maxf(0.0, scale)
+
+
+func run_scale() -> float:
+	return _run_scale
+
+
+## The pace the last committed step was started at, as [code]Vector2(speed, run
+## scale)[/code] - stamped at commit, so it is that step's pace even if the run key was
+## released a frame later. What [FollowerChain] replays each step at.
+func last_step_pace() -> Vector2:
+	return _last_step_pace
 
 
 ## How long one step takes. A step always crosses exactly one cell, so compensation
@@ -259,6 +293,7 @@ func step(dir: Vector3i) -> bool:
 	# _commit_step, and _settle is where the fall is paid out.
 	_falling = int(plan["fall"])
 	_fall_begun = false
+	_last_step_pace = Vector2(speed, _step_rate_scale())
 	_commit_step(ctx, from, to)
 	return true
 
@@ -446,6 +481,7 @@ func cancel() -> void:
 	# Dropped too, or a cutscene that cancels the player's movement would immediately
 	# take one more step in whatever direction was last held.
 	_step_intent = Vector3i.ZERO
+	_intent_pace = Vector2(-1.0, -1.0)
 	_moving = false
 	# A cancelled fall stops where it is, hang included. A cutscene that seizes an actor
 	# mid-drop has said where it wants that actor, and finishing the fall underneath it
@@ -1024,6 +1060,10 @@ func _settle() -> void:
 	if not _moving and _step_intent != Vector3i.ZERO:
 		var again := _step_intent
 		_step_intent = Vector3i.ZERO
+		if _intent_pace.x >= 0.0:
+			speed = _intent_pace.x
+			set_run_scale(_intent_pace.y)
+		_intent_pace = Vector2(-1.0, -1.0)
 		step(again)
 
 

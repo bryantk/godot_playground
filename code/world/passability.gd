@@ -139,7 +139,12 @@ static func can_enter_footprint(ctx: MapContext, from_cells: Array[Vector3i],
 ## carries no pathing data all read as open ground. Painting is therefore purely
 ## subtractive, and a half-painted map is walkable everywhere it has not been touched
 ## rather than walled off everywhere it has.
+##
+## An active [PathabilityModifier] covering [param cell] answers instead of the paint.
 static func directions(ctx: MapContext, cell: Vector3i) -> int:
+	var region := PathabilityModifier.mask_at(ctx, cell)
+	if region >= 0:
+		return region
 	if ctx == null or ctx.collision_node.is_empty():
 		return OPEN
 	var layer := ctx.get_node_or_null(ctx.collision_node) as TileMapLayer
@@ -230,8 +235,10 @@ static func cardinals(dir: Vector3) -> int:
 ## `collision_node` at a floor GridMap would still be backwards; point `floor_node` at it
 ## instead.
 static func _terrain_allows(ctx: MapContext, from: Vector3i, to: Vector3i) -> bool:
+	# No pathing layer is open ground - except where a PathabilityModifier says otherwise,
+	# which allows_step reads through directions().
 	if ctx.collision_node.is_empty():
-		return true
+		return allows_step(ctx, from, to)
 	var layer := ctx.get_node_or_null(ctx.collision_node)
 
 	if layer is TileMapLayer:

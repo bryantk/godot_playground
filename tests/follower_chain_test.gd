@@ -175,6 +175,51 @@ func _test_spacing() -> void:
 	_ok(follower.cell() != player.cell(), "a diagonal step is not taken for a teleport")
 	_eq(follower.cell(), Vector3i(8, 0, 5), "and the follower moves up one slot")
 
+	# Running: the controller would reset the scale from (no) input, so hold it off.
+	pc.set_process(false)
+	pc.set_physics_process(false)
+	var lead := player.motion() as GridMotion
+	var fol := follower.motion() as GridMotion
+	await _frames(10)
+	# The follower is two trail cells back (follow_distance 2), so it replays each of the
+	# player's steps two player steps later.
+	lead.set_run_scale(1.75)
+	lead.step(Vector3i(1, 0, 0))                 # a running step east...
+	lead.set_run_scale(1.0)                      # ...released before anyone else moves
+	_eq(lead.last_step_pace().y, 1.75, "the running step is stamped at its commit")
+	await _frames(20)
+	lead.step(Vector3i(1, 0, 0))
+	await _frames(20)
+	_eq(fol.run_scale(), 1.0, "the follower is still replaying the walk before it")
+	lead.step(Vector3i(1, 0, 0))
+	await _frames(20)
+	_eq(fol.run_scale(), 1.75, "then takes the running step at the running pace")
+	lead.step(Vector3i(1, 0, 0))
+	await _frames(20)
+	_eq(fol.run_scale(), 1.0, "and the walk after it at a walk")
+
+	pc.set_process(true)
+	pc.set_physics_process(true)
+
+	# queue_step held during a step commits with its own pace as that step lands. Needs a
+	# view: a viewless actor settles inside step() itself, so nothing is ever in flight.
+	var pacer := _build_actor(root, &"pacer", Vector3i(5, 0, 12), ctx)
+	var view := ActorView.new()
+	view.name = "View"
+	pacer.add_child(view)
+	await _frames(2)
+	var pm := pacer.motion() as GridMotion
+	pm.speed = 4.0
+	pm.step(Vector3i(1, 0, 0))
+	pm.queue_step(Vector3i(1, 0, 0), 6.0, 1.5)
+	_eq(pm.speed, 4.0, "a queued pace waits for the step in flight")
+	var guard := 0
+	while pacer.cell() != Vector3i(7, 0, 12) and guard < 600:
+		guard += 1
+		await get_tree().process_frame
+	_eq([pm.speed, pm.run_scale(), pacer.cell()], [6.0, 1.5, Vector3i(7, 0, 12)],
+		"and is applied as the queued step commits")
+
 	FollowerChain.reset()
 	root.queue_free()
 	await _frames(2)
