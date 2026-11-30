@@ -447,6 +447,26 @@ func _test_height_jump() -> void:
 		await get_tree().process_frame
 	_ok(not walker.motion().is_busy(), "the arc lands")
 
+	# The shadow: on the ground at rest, then mid-jump over the lower gap at (1,0).
+	var shadow := ActorShadow2D.new()
+	walker.get_parent().add_child(shadow)
+	await get_tree().process_frame
+	shadow._physics_process(0.0)
+	shadow._process(0.0)
+	_eq(shadow.position, walker.view().visual_offset + shadow.foot_offset, "the shadow sits at the feet")
+	_near(shadow.modulate.a, shadow.opacity, "full opacity on the ground")
+	walker.view().set_step_offset(Vector3(-12.0, 6.0, 0.0))   # over (1,0), 6 px up
+	shadow._physics_process(0.0)
+	shadow._process(0.0)
+	var drop := ctx.mock_height_pixels
+	_near(shadow.position.y, walker.view().visual_offset.y + shadow.foot_offset.y + drop,
+		"over a lower patch it drops onto that patch")
+	var t := (6.0 + drop) / shadow.max_height
+	_near(shadow.scale.x, lerpf(1.0, shadow.min_scale, t), "it shrinks with height above the ground")
+	_near(shadow.modulate.a, shadow.opacity * (1.0 - t), "and fades")
+	walker.view().cancel_step_offset()
+	shadow.queue_free()
+
 	var wall := _height_zone(root, &"wall", Rect2i(1, 0, 1, 1), 2)
 	await get_tree().physics_frame
 	await get_tree().physics_frame

@@ -94,6 +94,11 @@ signal actor_unregistered(actor_id: StringName)
 ## stop accidents, and letting go is not one.
 @export var max_fall_cells: int = 1
 
+## 2D mock height: how many screen pixels one [HeightRegion] level is drawn as - the
+## height of a one-level cliff face in the tile art. Read by [ActorShadow2D] to drop a
+## shadow onto lower ground beneath a jump.
+@export var mock_height_pixels: float = 16.0
+
 ## Inspector-only: re-snaps every grid [Actor] under this map onto its own cell's
 ## centre at [member cell_size]'s current value, then re-derives every
 ## [DebugArea2D]/[DebugArea3D] from the (possibly now-different) result and redraws
